@@ -10,9 +10,9 @@ export const SUPPORTS = {
 };
 
 export const VIBRATION = {
-  point: 12,
-  erase: 8,
-  holdStart: 25,
+  rank: 12,              // tocar un puesto
+  unrank: 8,             // sacarlo
+  close: [14, 50, 14],   // se anotó la mano
   win: [30, 60, 30, 60, 80],
 };
 

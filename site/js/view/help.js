@@ -2,8 +2,8 @@
 // con "Siguiente"; los puntitos muestran en qué página está y sirven para saltar.
 // La página que entra recibe .play, que arranca la animación de su dibujo (styles.css).
 // Todas las páginas miden lo que la más alta, así el carrusel no cambia de alto.
+// Los dibujos son HTML y CSS (.help-art en styles.css).
 
-import { groupSVG } from './matches.js';
 import { createDialog } from './dialog.js';
 
 export function createHelp() {
@@ -13,11 +13,6 @@ export function createHelp() {
   const dotsContainer = document.getElementById('help-dots');
   const next = document.getElementById('help-next');
   let playing = -1; // la página que tiene .play
-
-  // Dibujos de fósforos: <div data-matches="3"> → un cuadrado con 3 fósforos
-  track.querySelectorAll('[data-matches]').forEach(art => {
-    art.insertAdjacentHTML('afterbegin', groupSVG(0, Number(art.dataset.matches)));
-  });
 
   const dots = slides.map((slide, index) => {
     const dot = document.createElement('button');

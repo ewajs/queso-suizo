@@ -5,9 +5,10 @@
 // link al portapapeles.
 
 import { gameToHash } from '../share.js';
+import { totals, handNumber, isFresh } from '../game.js';
 import { createDialog } from './dialog.js';
 
-const APP_TITLE = 'Anotador de truco';
+const APP_TITLE = 'Queso Suizo';
 
 export function createShareDialog() {
   const dialog = createDialog(document.getElementById('share'));
@@ -31,7 +32,7 @@ export function createShareDialog() {
   document.getElementById('close-share').addEventListener('click', () => dialog.close());
 
   document.getElementById('share-app').addEventListener('click', () => {
-    shareLink(appUrl(), 'Anotador de truco con fósforos');
+    shareLink(appUrl(), 'Anotador de Queso Suizo: tocá cómo terminó la mano y listo.');
   });
   document.getElementById('share-game').addEventListener('click', () => {
     shareLink(appUrl() + gameToHash(current), `Así vamos: ${scoreLine(current)}`);
@@ -54,9 +55,8 @@ export function createSharedGameOffer({ onAccept }) {
 
   function offer(game, state) {
     offered = game;
-    const replaces = state.teams.some(team => team.score > 0);
     summary.textContent = `${scoreLine(game)} · a ${game.target} puntos.`
-      + (replaces ? ' Reemplaza la partida que tenés ahora.' : '');
+      + (isFresh(state) ? '' : ' Reemplaza la partida que tenés ahora.');
     dialog.open({ focus: document.getElementById('load-shared-game') });
   }
 
@@ -76,9 +76,13 @@ export function createSharedGameOffer({ onAccept }) {
   return { offer };
 }
 
-// "Primos 12 – Tíos 7"
-function scoreLine({ teams }) {
-  return teams.map(team => `${team.name} ${team.score}`).join(' – ');
+// "Mano 7 · Ana 23, Beto 19, Caro 12", del primero al último. Sirve para el estado y
+// para una partida recibida por link (los dos tienen players y rounds).
+function scoreLine(game) {
+  const scores = totals(game);
+  const order = game.players.map((_, i) => i).sort((a, b) => scores[b] - scores[a] || a - b);
+  const line = order.map(player => `${game.players[player].name} ${scores[player]}`).join(', ');
+  return `Mano ${handNumber(game)} · ${line}`;
 }
 
 // La dirección de la app, sin partida ni parámetros

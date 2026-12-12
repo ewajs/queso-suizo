@@ -1,78 +1,176 @@
-// Las dos columnas de equipos: nombre, puntaje, tablero de fósforos y botones.
+// El tablero: una columna por jugador, en orden de la mesa.
+//
+// - Arriba, fija, la cabecera de cada uno: nombre (tocarlo abre los ajustes), total,
+//   puesto en la tabla, partidas ganadas y una barrita de cuánto le falta para el límite.
+//   El que va primero se destaca y el que mezcla la mano en juego lleva el mazo.
+// - Abajo, una fila por mano anotada: los puntos de esa mano (coloreados por puesto) y el
+//   acumulado. Tocar una fila abre su corrección (onRoundClick).
+//
+// Solo dibuja: los totales, los puestos y quién mezcla salen de game.js.
 
-import { isFresh, standing } from '../game.js';
-import { boardSVG } from './matches.js';
-import { layoutBoard } from './layout.js';
+import { runningTotals, totals, places, dealer, isOver, playerCount } from '../game.js';
 
-export function createScoreboard(container, { onNameClick }) {
-  const template = document.getElementById('team-template');
-  const columns = [0, 1].map(team => createColumn(team));
-  let target = null;
-  let renderedScores = null; // para animar solo los fósforos nuevos
+const COUNT_UP_MS = 450;
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
-  container.replaceChildren(...columns.map(column => column.root));
-  columns.forEach((column, team) => {
-    column.nameButton.addEventListener('click', () => onNameClick(team));
+export function createScoreboard({ onNameClick, onRoundClick }) {
+  const board = document.getElementById('board');
+  const head = document.getElementById('board-head');
+  const targetLabel = document.getElementById('board-target');
+  const body = document.getElementById('board-body');
+  const rows = document.getElementById('rounds');
+  const empty = document.getElementById('board-empty');
+  const emptyText = document.getElementById('board-empty-text');
+  const template = document.getElementById('player-template');
+  let columns = [];
+  let shownTotals = null; // lo que muestra cada total ahora (para el count-up)
+  let renderedKey = null;   // qué dibujan las filas, para no rehacerlas si no cambió
+  let renderedRounds = null; // las manos dibujadas, para animar la nueva o la corregida
+
+  rows.addEventListener('click', event => {
+    const row = event.target.closest('[data-index]');
+    if (row) onRoundClick(Number(row.dataset.index));
   });
-  const resizeObserver = new ResizeObserver(relayout);
-  columns.forEach(column => resizeObserver.observe(column.board));
 
-  function createColumn(team) {
-    const root = template.content.firstElementChild.cloneNode(true);
-    root.dataset.team = team; // los botones data-action toman el equipo de acá
-    const column = { root };
-    for (const element of root.querySelectorAll('[data-ref]')) {
-      column[element.dataset.ref] = element;
-    }
-    return column;
+  function ensureColumns(count) {
+    if (columns.length === count) return;
+    columns.forEach(column => column.root.remove());
+    columns = Array.from({ length: count }, (_, player) => {
+      const root = template.content.firstElementChild.cloneNode(true);
+      const column = { root };
+      for (const element of root.querySelectorAll('[data-ref]')) column[element.dataset.ref] = element;
+      column.nameButton.addEventListener('click', () => onNameClick(player));
+      head.append(root);
+      return column;
+    });
+    shownTotals = null; // columnas nuevas: los totales aparecen de una
   }
 
-  function relayout() {
-    if (target) columns.forEach(column => layoutBoard(column.board, target));
+  function renderHead(state) {
+    const scores = totals(state);
+    const place = places(state);
+    const dealing = isOver(state) ? null : dealer(state);
+    const played = state.rounds.length > 0;
+    targetLabel.innerHTML = `<small>a</small>${state.target}`;
+    targetLabel.setAttribute('aria-label', `Partida a ${state.target} puntos`);
+
+    columns.forEach((column, player) => {
+      const { name, wins } = state.players[player];
+      const score = scores[player];
+      column.name.textContent = name;
+      column.root.classList.toggle('leader', played && place[player] === 0);
+      column.dealer.hidden = player !== dealing;
+      column.place.textContent = played ? `${place[player] + 1}º` : '';
+      column.wins.textContent = wins ? String(wins) : '';
+      column.wins.title = wins === 1 ? '1 partida ganada' : `${wins} partidas ganadas`;
+      column.progress.style.transform = `scaleX(${Math.min(1, score / state.target)})`;
+      column.nameButton.setAttribute('aria-label', [
+        name,
+        `${score} puntos`,
+        played ? `${place[player] + 1}º` : '',
+        player === dealing ? 'mezcla' : '',
+        wins ? column.wins.title : '',
+        'Tocá para cambiar el nombre',
+      ].filter(Boolean).join(', '));
+      countUp(column.total, shownTotals?.[player] ?? score, score);
+    });
+    shownTotals = scores;
+  }
+
+  function renderRows(state) {
+    const count = playerCount(state);
+    const key = JSON.stringify([state.rounds, state.players.map(p => p.name), state.options.showRoundPoints]);
+    if (key === renderedKey) return;
+    renderedKey = key;
+
+    const previous = renderedRounds;
+    renderedRounds = state.rounds;
+    const running = runningTotals(state);
+    // la fila nueva entra animada; una corregida (si es una sola) late
+    const added = previous && state.rounds.length === previous.length + 1;
+    const changed = previous && previous.length === state.rounds.length
+      ? state.rounds.flatMap((order, i) => (order !== previous[i] ? [i] : []))
+      : [];
+
+    rows.replaceChildren(...state.rounds.map((order, index) => {
+      const row = document.createElement('button');
+      row.className = 'round';
+      row.dataset.index = index;
+      if (added && index === state.rounds.length - 1) row.classList.add('new');
+      if (changed.length === 1 && changed[0] === index) row.classList.add('changed');
+
+      const number = document.createElement('span');
+      number.className = 'round-num';
+      number.textContent = index + 1;
+      row.append(number);
+
+      const before = running[index - 1] ?? new Array(count).fill(0);
+      for (let player = 0; player < count; player++) {
+        const place = order.indexOf(player);
+        const cell = document.createElement('span');
+        cell.className = 'cell';
+        cell.dataset.place = place === 0 ? 'first' : place === count - 1 ? 'last' : place === 1 ? 'second' : 'mid';
+        const points = document.createElement('span');
+        points.className = 'cell-points';
+        points.textContent = `+${running[index][player] - before[player]}`;
+        const total = document.createElement('span');
+        total.className = 'cell-total';
+        total.textContent = running[index][player];
+        cell.append(points, total);
+        row.append(cell);
+      }
+
+      const summary = order.map((player, place) => `${place + 1}º ${state.players[player].name}`).join(', ');
+      row.setAttribute('aria-label', `Mano ${index + 1}: ${summary}. Tocá para corregirla`);
+      return row;
+    }));
+
+    // a la última fila: suave si entró una mano, de una al abrir la app
+    if (added || previous === null) {
+      body.scrollTo({ top: body.scrollHeight, behavior: added && !reducedMotion.matches ? 'smooth' : 'auto' });
+    }
   }
 
   function render(state) {
-    const targetChanged = state.target !== target;
-    target = state.target;
+    const count = playerCount(state);
+    ensureColumns(count);
+    board.parentElement.style.setProperty('--n', count); // la grilla la comparte la barra de carga
+    board.dataset.count = count;
+    board.classList.toggle('no-round-points', !state.options.showRoundPoints);
+    renderHead(state);
+    renderRows(state);
 
-    columns.forEach((column, team) => {
-      const { name, score, wins } = state.teams[team];
-      const previous = renderedScores?.[team] ?? score;
-
-      column.name.textContent = name;
-      column.nameButton.setAttribute('aria-label', `Cambiar nombre de ${name}`);
-      column.wins.textContent = wins === 0 ? '' : wins === 1 ? '1 ganada' : `${wins} ganadas`;
-      renderManoBadge(column.mano, name, state.mano === team);
-      column.score.textContent = score;
-      column.standing.textContent = standing(state, team);
-      if (score !== previous) restartAnimation(column.score, 'bump');
-
-      column.groups.innerHTML = boardSVG(score, target, Math.min(previous, score));
-      column.hint.hidden = !isFresh(state);
-      column.board.setAttribute('aria-label', `Sumar un punto a ${name}. Tiene ${score} de ${target}.`);
-
-      column.minus.disabled = score === 0;
-      column.minus.setAttribute('aria-label', `Restar un punto a ${name}`);
-      column.plus.setAttribute('aria-label', `Sumar un punto a ${name}`);
-    });
-
-    renderedScores = state.teams.map(team => team.score);
-    if (targetChanged) relayout();
+    empty.hidden = state.rounds.length > 0;
+    const taps = count - 1 === 1 ? 'un toque' : `${count - 1} toques`;
+    emptyText.textContent = `Al terminar cada mano, tocá abajo a los jugadores del primero al último: `
+      + `con ${taps} alcanza. El último se completa solo`
+      + (state.options.autoClose ? ' y la mano se anota sola.' : '.');
   }
 
-  return { render, boards: columns.map(column => column.board) };
+  return { render };
 }
 
-// El badge siempre está: mano para el equipo que es mano, mazo para el otro.
-function renderManoBadge(badge, teamName, isMano) {
-  if (badge.classList.contains('is-mano') !== isMano) restartAnimation(badge, 'swap');
-  badge.classList.toggle('is-mano', isMano);
-  badge.setAttribute('aria-label', isMano
-    ? `${teamName} es mano. Tocá para pasar la mano`
-    : `${teamName} tiene el mazo. Tocá para pasarle la mano`);
+// El número sube (o baja) rápido hasta el valor nuevo, y late si subió.
+const counting = new WeakMap();
+
+function countUp(element, from, to) {
+  cancelAnimationFrame(counting.get(element));
+  if (from === to || reducedMotion.matches) {
+    element.textContent = to;
+    return;
+  }
+  if (to > from) restartAnimation(element, 'bump');
+  const start = performance.now();
+  const step = now => {
+    const t = Math.min(1, (now - start) / COUNT_UP_MS);
+    const eased = 1 - (1 - t) ** 3;
+    element.textContent = Math.round(from + (to - from) * eased);
+    if (t < 1) counting.set(element, requestAnimationFrame(step));
+  };
+  counting.set(element, requestAnimationFrame(step));
 }
 
-function restartAnimation(element, className) {
+export function restartAnimation(element, className) {
   element.classList.remove(className);
   void element.offsetWidth; // forzar reflow para que la animación arranque de nuevo
   element.classList.add(className);

@@ -11,7 +11,7 @@
 //   busque en el menú del navegador.
 
 const DELAY_MS = 4000;
-const DISMISSED_KEY = 'truco-instalar-cerrado';
+const DISMISSED_KEY = 'queso-suizo-instalar-cerrado';
 const IOS_HINT = 'Compartir → “Agregar a inicio”';
 
 export function setupInstall() {

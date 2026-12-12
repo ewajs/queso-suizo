@@ -1,27 +1,38 @@
-# Truco
+# Queso Suizo
 
-Anotador de truco. Sitio estático en `site/` (HTML + CSS + ES modules, sin build ni
-framework), publicado en GitHub Pages por `.github/workflows/pages.yml`. El README es
-para quien lo usa (presentación y manual); lo de desarrollo está acá.
+Anotador del juego de cartas Queso Suizo. Sitio estático en `site/` (HTML + CSS + ES
+modules, sin build ni framework), publicado en GitHub Pages por
+`.github/workflows/pages.yml` en https://ezequielwajs.com/queso-suizo/. El README es para
+quien lo usa (presentación y manual); lo de desarrollo está acá.
+
+Salió de un fork del anotador de truco del mismo autor, que vive en el mismo dominio: por
+eso la clave de localStorage y la caché del service worker son propias.
+
+La idea de la app: mínimo input, máxima magia. Al terminar la mano se tocan los jugadores
+en el orden en que salieron (todos menos el último) y se anota sola; puntos, acumulado,
+quién mezcla, los intercambios de cartas y el ganador salen de ahí.
 
 - Texto de la UI en español rioplatense (voseo: "Tocá", "Mantené"). Los comentarios del
   código también van en español.
 - Arquitectura: evento → `dispatch(action)` (main.js) → `reduce(state, action)` (game.js)
   → guardar + `render(state)` de cada vista. Las vistas no modifican el estado.
-- `game.js`, `hands.js`, `table.js`, `storage.js`, `share.js`, `view/matches.js` y
-  `boardMetrics()` (view/layout.js) no tocan el DOM: mantenerlos así, se testean
-  con `npm test` (Node, `node:test`).
+- `game.js`, `storage.js`, `share.js` y `resolveMode()` (view/appearance.js) no tocan el
+  DOM: mantenerlos así, se testean con `npm test` (Node, `node:test`).
 - Cambios en la forma del estado: validar en `isValidGame()` y subir `VERSION`
   (storage.js). Todavía no migramos: lo guardado con otra versión o inválido se
-  descarta (salvo opciones y mesa, que se completan solas). No cambiar `STORAGE_KEY`.
+  descarta (salvo las opciones, que se completan solas). `STORAGE_KEY` es
+  `queso-suizo-v1` y no se cambia (el script de index.html que pone el tema antes de
+  pintar la lee también).
 - Botones que disparan una acción del juego: `data-action` + su `case` en `actionFor()`.
 - Diálogos y hojas: siempre con `createDialog()` (view/dialog.js), nada de manejar
   Escape o el foco a mano.
 - Colores: solo variables de `:root` en styles.css (así funcionan los temas). Cada tema
-  (`data-palette`) define `--felt`, `--panel`, `--ink`, `--muted`, `--accent*`, `--sun*`
-  (mano) y `--pica*`; su variante oscura (`data-mode="dark"`) redefine `--felt`,
-  `--panel`, `--ink`, `--muted` y `--pica*`. `--danger` (borrar, reiniciar) es rojo en
-  todos los temas.
+  (`data-palette`: queso, el de por defecto, argento, pano, madera y noche) define
+  `--felt`, `--panel`, `--ink`, `--muted`, `--accent*`, `--sun*` (quién mezcla y el chip)
+  y `--pica*` (un segundo realce); su variante oscura (`data-mode="dark"`) redefine
+  `--felt`, `--panel`, `--ink`, `--muted` y `--pica*`. El de por defecto vale también en
+  `:root` y en el bloque `prefers-color-scheme` (antes de que corra el JS). `--danger`
+  (borrar, reiniciar) es rojo en todos los temas. Texto con contraste AA.
 - Probar: `npm test`. Local: `npm start`.
 - Agregar solo lo que la necesidad pida: nada de dependencias, herramientas, capas o
   abstracciones "por si acaso". Preferir código simple y robusto. No hay tests en el
@@ -32,24 +43,24 @@ para quien lo usa (presentación y manual); lo de desarrollo está acá.
 
 ```
 site/                   lo que se publica en GitHub Pages, tal cual
-  index.html            todo el markup (la columna de un equipo es un <template>)
+  index.html            todo el markup (la cabecera de un jugador es un <template>)
   css/styles.css
   sw.js                 service worker: primero la red, sin conexión usa la última copia
   manifest.webmanifest  datos para instalarla como app
+  icon.svg, *.png       el ícono (los PNG salen del SVG; el de 512 es maskable)
   js/
-    main.js             arranque: estado, dispatch(), timers del pase y conexión de las vistas
-    game.js             estado, puntaje y reduce(state, action)
-    hands.js            manos, Pica Pica, duelos y pase automático (lo usa reduce)
-    table.js            la mesa: lugares, equipos, turnos y tirar reyes (lo usa reduce)
+    main.js             arranque: estado, dispatch(), timer de anotar la mano y conexión de las vistas
+    game.js             reglas: estado, puntos, quién mezcla, intercambios y reduce(state, action)
     storage.js          guardar/cargar en localStorage (valida; si algo no sirve, de cero)
-    share.js            partida ⇄ link (#a=30&de=4&equipo1=…&jugador1=…&mano=1)
+    share.js            partida ⇄ link (#a=40&j1=Ana&g1=2&…&mezcla=1&manos=0123.3102)
     device.js           vibración y wake lock
-    view/               una vista por archivo: dialog (abrir/cerrar, pila), scoreboard,
-                        matches (SVG de fósforos), layout, gestures, settings, winner,
-                        share, install, help, hand (chip y corrección), mano-toast,
-                        table (la mesa), appearance (tema y modo)
-tests/                  node:test: reglas, manos, Pica Pica, mesa, guardado, links,
-                        fósforos, tamaño del tablero e invariantes con acciones al azar
+    view/               una vista por archivo: dialog (abrir/cerrar, pila), scoreboard
+                        (el tablero), ranking (carga de la mano y corrección de una vieja),
+                        hand (chip y quién mezcla la primera), toast (aviso de la mano
+                        anotada), settings, setup (armar la partida), winner, share,
+                        help, install, appearance (tema y modo)
+tests/                  node:test: reglas, guardado, links, tema e invariantes con
+                        acciones al azar
 scripts/capturas.mjs    capturas de referencia (ver abajo)
 docs/capturas/          capturas: de referencia (iphone/, samsung/) y de cada PR (prs/<n>/)
 ```
@@ -62,6 +73,9 @@ evento ──▶ dispatch(action) ──▶ reduce(state, action) ──▶ nuev
 
 - El estado es un objeto plano (`createInitialState()` en `game.js`), la única fuente de
   verdad. `reduce()` es pura: devuelve un estado nuevo, o el mismo si no cambia nada.
+- De cada mano solo se guarda el orden en que terminaron (`rounds`); puntos, totales,
+  quién mezcla, intercambios y ganadas salen de ahí. Por eso corregir una mano vieja
+  recalcula todo solo: no guardar nada que se pueda calcular.
 - Las vistas dibujan con `render(state)` y avisan con `dispatch()`.
 - En el HTML, los botones con `data-action` disparan una acción directo (`actionFor()` en
   `main.js`); el resto tiene un `id` y lo maneja su vista.
@@ -69,9 +83,8 @@ evento ──▶ dispatch(action) ──▶ reduce(state, action) ──▶ nuev
 ### Agregar una feature
 
 1. **Estado**: el campo en `createInitialState()`, su validación en `isValidGame()` y
-   subir `VERSION` (salvo opciones y mesa, ver arriba).
-2. **Regla**: un `case` en `reduce()` y su test. Si es de manos o Pica Pica, en
-   `hands.js`; si es de la mesa, en `table.js`. Sumar la acción a `randomAction()` en
+   subir `VERSION` (salvo opciones, ver arriba). Si va en el link, también en share.js.
+2. **Regla**: un `case` en `reduce()` y su test. Sumar la acción a `randomAction()` en
    `tests/invariants.test.js`.
 3. **UI**: un botón con `data-action` o un listener que llame a `dispatch()`, y dibujarlo
    en el `render(state)` de la vista.
@@ -84,7 +97,8 @@ evento ──▶ dispatch(action) ──▶ reduce(state, action) ──▶ nuev
 `pages.yml` corre `npm test` en cada PR (sin `npm install`: los tests no tienen
 dependencias) y en cada push a `main` publica `site/`. En el repo: **Settings → Pages →
 Source: GitHub Actions**, y en **Settings → Environments → github-pages** la rama `main`
-tiene que poder deployar.
+tiene que poder deployar. El dominio propio del usuario ya cubre todos sus repos de Pages
+(queda en `/queso-suizo/`): no hay que tocar DNS ni agregar un `CNAME`.
 
 ## Pull requests
 
@@ -105,19 +119,21 @@ repetir el diff ni contar el proceso. Secciones:
 `npm run capturas` saca las de referencia en `docs/capturas/iphone/` (iPhone 15, 393×852)
 y `docs/capturas/samsung/` (Galaxy S24, 360×780): muestran la intención del diseño, con
 una partida normal, no los casos extremos. Las usa el README. Las escenas están
-declaradas en `SCENES` (`scripts/capturas.mjs`); para sumar una, agregala ahí.
+declaradas en `SCENES` (`scripts/capturas.mjs`): cada una arma su partida con `reduce()`,
+la deja guardada bajo `queso-suizo-v1` antes de abrir la página y, si hace falta, toca
+algo (los selectores están juntos en `SELECTORS`). Para sumar una, agregala ahí.
 
 ```sh
 npm install                         # una vez: instala playwright (dependencia de desarrollo)
 npx playwright install chromium     # una vez, si no hay un Chromium de Playwright
 npm run capturas                    # todas
-npm run capturas -- mesa aviso      # algunas
-npm run capturas -- --out docs/capturas/prs/23 mesa   # para un PR
+npm run capturas -- tablero chip    # algunas
+npm run capturas -- --out docs/capturas/prs/23 carga   # para un PR
 ```
 
 - Si un cambio toca lo que se ve en ellas, se vuelven a sacar en el mismo PR.
-- Los casos extremos (pantallas chicas, nombres largos, de a 8) son para validar y van
-  solo en la carpeta del PR.
+- Los casos extremos (pantallas chicas, nombres largos, de a 5 con límite alto) son para
+  validar y van solo en la carpeta del PR.
 - En el entorno de Claude Code en la nube, si npm no llega al registro, Playwright y
   Chromium ya están instalados: `mkdir -p node_modules && ln -sfn /opt/node22/lib/node_modules/playwright node_modules/playwright`.
   El entorno necesita `fonts.googleapis.com` y `fonts.gstatic.com` en los dominios

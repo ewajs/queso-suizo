@@ -114,12 +114,14 @@
   <!-- Cabecera de la columna de un jugador. js/view/scoreboard.js la clona una vez por jugador. -->
   <template id="player-template">
     <div class="player">
-      <button class="player-name" data-ref="nameButton">
-        <span class="dealer-badge" data-ref="dealer" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="8" y="3" width="12" height="16" rx="2"/><path d="M5 7v12a2 2 0 0 0 2 2h9"/></svg></span>
-        <span class="player-name-text" data-ref="name"></span>
-      </button>
+      <button class="player-name" data-ref="nameButton"><span class="player-name-text" data-ref="name"></span></button>
       <div class="player-total" data-ref="total"></div>
-      <div class="player-meta"><span class="player-place" data-ref="place"></span><span class="player-wins" data-ref="wins"></span></div>
+      <!-- puesto, el mazo si mezcla y las partidas ganadas -->
+      <div class="player-meta">
+        <span class="player-place" data-ref="place"></span>
+        <span class="dealer-badge" data-ref="dealer" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="8" y="3" width="12" height="16" rx="2"/><path d="M5 7v12a2 2 0 0 0 2 2h9"/></svg></span>
+        <span class="player-wins" data-ref="wins"></span>
+      </div>
       <div class="player-progress" aria-hidden="true"><i data-ref="progress"></i></div>
     </div>
   </template>
@@ -127,22 +129,65 @@
   <div class="sr" aria-live="polite" id="announcer"></div>
 
   <!-- Cartel de ganador (js/view/winner.js) -->
-  <div class="modal" id="winner">
-    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="winner-title">
-      <svg class="torch" viewBox="0 0 56 130" aria-hidden="true">
-        <defs>
-          <radialGradient id="flame-gradient" cx="50%" cy="72%" r="62%">
-            <stop offset="0" stop-color="#FFF6CF"/><stop offset=".45" stop-color="#FFC247"/><stop offset="1" stop-color="#EF5B2A"/>
-          </radialGradient>
-        </defs>
-        <path class="flame" d="M28 4C40 22 45 36 41 48c-3 9-23 9-26 0C11 36 18 24 28 4Z" fill="url(#flame-gradient)"/>
-        <rect x="24" y="52" width="8" height="74" rx="2" class="stick"/>
-        <ellipse cx="28" cy="53" rx="8" ry="6.5" class="torch-head"/>
+  <div class="modal winner" id="winner">
+    <!-- papelitos: los pone js/view/winner.js en cada festejo -->
+    <div class="confetti" id="confetti" aria-hidden="true"></div>
+    <div class="modal-card winner-card" role="dialog" aria-modal="true" aria-labelledby="winner-title">
+      <!-- una cuña de queso con agujeros, que cae y rebota -->
+      <svg class="winner-cheese" viewBox="0 0 120 92" aria-hidden="true">
+        <path class="cheese-side" d="M8 44 112 28v46a6 6 0 0 1-5 6L13 88a6 6 0 0 1-5-6Z"/>
+        <path class="cheese-top" d="M8 44 70 6c4-2 8-2 12 0l30 22Z"/>
+        <ellipse class="cheese-hole" cx="34" cy="62" rx="8" ry="7"/>
+        <ellipse class="cheese-hole" cx="62" cy="70" rx="5" ry="4.5"/>
+        <ellipse class="cheese-hole" cx="88" cy="52" rx="9" ry="8"/>
+        <ellipse class="cheese-hole" cx="72" cy="22" rx="6" ry="3"/>
+        <ellipse class="cheese-hole" cx="96" cy="76" rx="4" ry="3.5"/>
       </svg>
       <h2 id="winner-title"></h2>
       <p id="winner-summary"></p>
-      <button class="btn-accent" id="rematch" data-action="newGame">Revancha</button>
-      <button class="btn-text" data-action="undo">Deshacer último punto</button>
+      <!-- La tabla final (js/view/winner.js): puesto, nombre, ganadas y total -->
+      <ol class="podium" id="winner-podium"></ol>
+      <button class="btn-accent" id="rematch">Revancha</button>
+      <button class="btn-text" id="winner-undo">Deshacer la última mano</button>
+      <button class="link winner-change" data-open="setup">Cambiar jugadores</button>
+    </div>
+  </div>
+
+  <!--
+    Armar la partida (js/view/setup.js): quiénes juegan, quién mezcla y hasta cuánto. Va
+    después del cartel de ganador: "Cambiar jugadores" lo abre encima.
+  -->
+  <div class="modal" id="setup">
+    <div class="modal-card setup-card" role="dialog" aria-modal="true" aria-labelledby="setup-title">
+      <h2 id="setup-title">¿Quiénes juegan?</h2>
+      <p class="setup-sub">En el orden de la mesa. Tocá el mazo para elegir quién mezcla.</p>
+      <!-- una fila por jugador: el mazo (quién mezcla), el nombre y quitar -->
+      <ol class="setup-players" id="setup-players"></ol>
+      <button class="setup-add" id="setup-add">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+        Agregar jugador
+      </button>
+      <div class="setup-row">
+        <span class="setup-label">Mezcla <strong id="setup-dealer-name"></strong></span>
+        <button class="setup-draw" id="setup-draw">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>
+          Sortear
+        </button>
+      </div>
+      <div class="setup-row">
+        <span class="setup-label">Hasta</span>
+        <div class="limit">
+          <button class="limit-step" id="setup-target-minus" aria-label="5 puntos menos">−</button>
+          <span class="limit-value">
+            <output id="setup-target" aria-live="polite"></output>
+            <button class="limit-auto" id="setup-target-auto"></button>
+          </span>
+          <button class="limit-step" id="setup-target-plus" aria-label="5 puntos más">+</button>
+        </div>
+      </div>
+      <p class="setup-warning" id="setup-warning" hidden></p>
+      <button class="btn-accent btn-play" id="setup-play">¡A jugar!</button>
+      <button class="btn-text" id="setup-cancel">Cancelar</button>
     </div>
   </div>
 
@@ -152,7 +197,7 @@
       <h2 id="share-title">Compartir</h2>
       <button class="option" id="share-app">
         <strong>El anotador</strong>
-        <small>Para que lo usen en otro celu</small>
+        <small>Para que lo usen en otro celu o lo instalen</small>
       </button>
       <button class="option" id="share-game">
         <strong>Esta partida</strong>
@@ -196,8 +241,8 @@
   <div class="install" id="install" hidden>
     <img src="icon-192.png" alt="" width="40" height="40">
     <div class="install-text">
-      <strong>Instalá la app</strong>
-      <small id="install-hint">Anda sin conexión</small>
+      <strong>Instalá Queso Suizo</strong>
+      <small id="install-hint">Anda sin conexión, como una app</small>
     </div>
     <button class="install-button" id="install-button">Instalar</button>
     <button class="icon-btn install-close" id="install-close" aria-label="No mostrar más">
@@ -236,61 +281,61 @@
       -->
       <div class="help-track" id="help-track">
         <section class="help-slide">
-          <div class="help-art help-add" data-matches="5"></div>
-          <h2>Tocá para sumar</h2>
-          <p>Tocá la columna de un equipo y se suma un punto. Cada cuadrado de fósforos son 5.</p>
-        </section>
-        <section class="help-slide">
-          <div class="help-art help-erase" data-matches="4"><span class="help-tag">Borrando</span></div>
-          <h2>Mantené para borrar</h2>
-          <p>Dejá el dedo apretado para borrar. Si lo seguís apretando, sigue borrando.</p>
-        </section>
-        <section class="help-slide">
-          <div class="help-art help-buenas"><div class="divider">Buenas</div></div>
-          <h2>Malas y buenas</h2>
-          <p>A 30 los primeros 15 son las malas y los otros 15, las buenas.</p>
-        </section>
-        <section class="help-slide">
-          <!-- la mano pasa de un equipo al otro: el círculo de la mano se corre -->
-          <div class="help-art help-pass">
-            <span class="help-sun"></span>
-            <span class="help-badge on"><svg class="first"><use href="#icon-mazo"/></svg><svg class="last"><use href="#icon-mano"/></svg></span>
-            <span class="help-badge"><svg class="first"><use href="#icon-mano"/></svg><svg class="last"><use href="#icon-mazo"/></svg></span>
+          <!-- se tocan en orden y aparecen los puestos; el último se completa solo -->
+          <div class="help-art help-rank">
+            <span class="help-pill" style="--n: 2">Ana<b>2º</b></span>
+            <span class="help-pill auto" style="--n: 4">Beto<b>4º</b></span>
+            <span class="help-pill" style="--n: 1">Caro<b>1º</b></span>
+            <span class="help-pill" style="--n: 3">Dani<b>3º</b></span>
           </div>
-          <h2>Mano y mazo</h2>
-          <p>La mano pasa sola unos segundos después de anotar, con un aviso arriba para adelantarla o cancelarla. Tocá la mano o el mazo para cambiarla, y el chip del medio para editar la mano.</p>
+          <h2>Tocá cómo terminó</h2>
+          <p>Al terminar la mano, tocá a los jugadores del primero al último. El último se completa solo y la mano se anota sola en unos segundos.</p>
         </section>
         <section class="help-slide">
-          <!-- el chip pasa de una mano redonda a una de Pica Pica -->
-          <div class="help-art">
-            <span class="help-chip"><b>Mano 7</b><span class="help-chip-kind"><svg><use href="#icon-pica"/></svg>Pica Pica 1/3</span></span>
+          <!-- un podio: las barras crecen de a una -->
+          <div class="help-art help-points">
+            <span style="--h: 4"><b>+4</b>1º</span>
+            <span style="--h: 3"><b>+3</b>2º</span>
+            <span style="--h: 2"><b>+2</b>3º</span>
+            <span style="--h: 1"><b>+1</b>4º</span>
           </div>
-          <h2>Pica Pica</h2>
-          <p>De a 6 u 8, entre los 5 y los 25 puntos se alterna una mano redonda y una de Pica Pica. El chip cambia de color y dice qué duelo se juega.</p>
+          <h2>Puntos por puesto</h2>
+          <p>El primero suma tantos puntos como jugadores haya; el segundo, uno menos, y así hasta el último, que suma 1.</p>
         </section>
         <section class="help-slide">
-          <!-- tirar reyes: la mano da vueltas por la mesa y queda en un lugar -->
-          <div class="help-art">
-            <div class="help-table">
-              <span class="help-seat" style="--x: 0; --y: -1">1</span>
-              <span class="help-seat" style="--x: 1; --y: 0">2</span>
-              <span class="help-seat" style="--x: 0; --y: 1">3</span>
-              <span class="help-seat on" style="--x: -1; --y: 0">4</span>
-            </div>
+          <!-- la mejor carta va del último al primero, y vuelve otra -->
+          <div class="help-art help-swap">
+            <span class="help-pill">Dani<small>último</small></span>
+            <span class="help-cards"><i class="help-card best">★</i><i class="help-card back"></i></span>
+            <span class="help-pill">Ana<small>primero</small></span>
           </div>
-          <h2>La mesa</h2>
-          <p>En <strong class="nav-path"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-label="Ajustes"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></svg> › Partida › La mesa</strong> cargás los nombres, cambiás a los jugadores de lugar y tirás reyes para ver quién es mano.</p>
+          <h2>Mezcla el último</h2>
+          <p>Y le da su mejor carta al primero, que le devuelve la que quiera. De a 4 o más, el anteúltimo le da su segunda mejor al segundo. Arriba siempre dice quién.</p>
         </section>
         <section class="help-slide">
-          <div class="help-art help-icons">
+          <!-- deshacer gira para atrás; en la mano corregida cambian los puestos -->
+          <div class="help-art help-fix">
             <svg class="help-undo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>
-            <svg class="help-share" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="help-share-arrow" d="M12 15V3m-5 5 5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg>
+            <span class="help-round"><small>Mano 3</small><i>4</i><i class="swap-a">3</i><i class="swap-b">1</i><i>2</i></span>
           </div>
-          <h2>Deshacer y compartir</h2>
-          <p>Si te equivocaste, deshacé desde arriba. También podés compartir la partida con un link.</p>
+          <h2>Corregir y deshacer</h2>
+          <p>Deshacer, arriba, saca el último toque o vuelve a abrir la última mano. Para corregir una mano vieja, tocala en el tablero: los totales se acomodan solos.</p>
+        </section>
+        <section class="help-slide">
+          <!-- dos llegan juntos a la meta: se juega otra mano -->
+          <div class="help-art help-limit">
+            <span class="help-race">
+              <i class="a"></i><i class="b"></i><i class="c"></i>
+              <span class="help-goal">40</span>
+            </span>
+            <span class="help-tie">Desempate</span>
+          </div>
+          <h2>Límite y desempate</h2>
+          <p>Se juega hasta jugadores × 10 (de a 4, a 40); lo cambiás en <strong class="nav-path"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-label="Ajustes"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></svg> › Partida</strong>. Si llegan empatados arriba, se juega otra mano.</p>
         </section>
         <section class="help-slide">
           <div class="help-art help-palettes">
+            <span class="swatch" data-palette="queso"><i></i></span>
             <span class="swatch" data-palette="argento"><i></i></span>
             <span class="swatch" data-palette="pano"><i></i></span>
             <span class="swatch" data-palette="madera"><i></i></span>
@@ -308,7 +353,7 @@
       <div class="help-dots" id="help-dots"></div>
       <button class="btn-accent" id="help-next">Siguiente</button>
       <button class="btn-text" id="close-help">Cerrar</button>
-      <a class="help-manual" href="https://github.com/ewajs/truco#manual" target="_blank" rel="noopener">Manual completo</a>
+      <a class="help-manual" href="https://github.com/ewajs/queso-suizo#manual" target="_blank" rel="noopener">Manual completo</a>
     </div>
   </div>
 
@@ -334,65 +379,32 @@
       <div class="tab-panels">
         <section class="tab-panel" role="tabpanel" id="panel-game" aria-labelledby="tab-game">
           <div class="field">
-            <span class="field-label">Partida a</span>
-            <div class="seg" role="radiogroup" aria-label="Partida a">
-              <button role="radio" data-action="setTarget" data-target="15">15 puntos</button>
-              <button role="radio" data-action="setTarget" data-target="30">30 puntos</button>
-            </div>
-            <p class="help" id="target-help"></p>
+            <span class="field-label">Jugadores</span>
+            <!-- una fila por jugador (js/view/settings.js): nombre, subir, bajar y quitar -->
+            <ol class="player-rows" id="settings-players"></ol>
+            <button class="setup-add" id="settings-add-player">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+              Agregar jugador
+            </button>
+            <p class="help" id="players-help" aria-live="polite"></p>
           </div>
 
           <div class="field">
-            <span class="field-label">De a cuántos</span>
-            <div class="seg" role="radiogroup" aria-label="De a cuántos se juega">
-              <button role="radio" data-action="setPlayerCount" data-count="2">2</button>
-              <button role="radio" data-action="setPlayerCount" data-count="4">4</button>
-              <button role="radio" data-action="setPlayerCount" data-count="6">6</button>
-              <button role="radio" data-action="setPlayerCount" data-count="8">8</button>
+            <span class="field-label">Hasta</span>
+            <div class="limit">
+              <button class="limit-step" id="settings-target-minus" aria-label="5 puntos menos">−</button>
+              <span class="limit-value">
+                <output id="settings-target" aria-live="polite"></output>
+                <button class="limit-auto" id="settings-target-auto"></button>
+              </span>
+              <button class="limit-step" id="settings-target-plus" aria-label="5 puntos más">+</button>
             </div>
-            <p class="help" id="players-help"></p>
-          </div>
-
-          <div class="field" id="pica-field">
-            <label class="toggle"><span>Pica Pica<small>Del 5 al 25 alterna una mano redonda y una de Pica Pica</small></span><input type="checkbox" data-option="picaPica" data-requires="trackHands"><i></i></label>
-            <!-- Aparece solo si el Pica Pica está deshabilitado; "Activar" prende la opción que falta -->
-            <p class="requires-note" data-note-for="picaPica" hidden>
-              Necesita seguir las manos.
-              <button class="link" data-enable="trackHands">Activar</button>
-            </p>
+            <p class="help">Gana el primero que llega. En automático, 10 puntos por jugador.</p>
+            <label class="toggle"><span>Desempate<small>Si llegan empatados arriba, se juega otra mano hasta que gane uno solo. Apagado, ganan todos los empatados</small></span><input type="checkbox" data-option="tiebreak"><i></i></label>
           </div>
 
           <div class="field">
-            <span class="field-label">Equipos</span>
-            <div class="names">
-              <div><label for="name-0">Izquierda</label><input id="name-0" maxlength="14" autocomplete="off" enterkeyhint="done"></div>
-              <div><label for="name-1">Derecha</label><input id="name-1" maxlength="14" autocomplete="off" enterkeyhint="done"></div>
-            </div>
-          </div>
-
-          <!-- La mesa (js/view/table.js): quién se sienta dónde, de qué equipo es y en qué turno juega -->
-          <div class="field">
-            <span class="field-label">La mesa</span>
-            <!-- Los lugares los arma table.js alrededor del paño, en el orden en que se juega -->
-            <div class="mesa" id="mesa">
-              <div class="mesa-felt" aria-hidden="true"></div>
-            </div>
-            <p class="mesa-legend" aria-hidden="true">
-              <span><i data-team="0"></i><span id="legend-0"></span></span>
-              <span><i data-team="1"></i><span id="legend-1"></span></span>
-            </p>
-            <!-- Alto fijo: sin nadie elegido, la ayuda; con alguien elegido, su nombre y "Hacer mano" -->
-            <div class="seat-row">
-              <p class="help" id="seat-hint">Tocá un lugar para editarlo, o dos para cambiarlos.</p>
-              <div class="seat-editor" id="seat-editor" hidden>
-                <input id="seat-name" maxlength="14" autocomplete="off" enterkeyhint="done" aria-label="Nombre">
-                <button class="seat-mano" id="seat-mano">Hacer mano</button>
-              </div>
-            </div>
-            <button class="btn-text" id="table-draw">Tirar reyes</button>
-          </div>
-
-          <div class="field">
+            <button class="btn-outline" id="settings-setup" data-open="setup">Armar otra partida</button>
             <button class="btn-danger" id="reset-game">Reiniciar partida</button>
             <button class="btn-text" id="clear-wins">Borrar partidas ganadas</button>
           </div>
@@ -405,33 +417,31 @@
             data-feature: la opción se oculta si el navegador no lo soporta (ver device.js).
           -->
           <div class="field">
-            <span class="field-label">Mano</span>
-            <label class="toggle"><span>Seguir las manos<small>Número de mano (tocalo para editarlo), quién es mano y Pica Pica. Apagado, solo se cuentan los puntos</small></span><input type="checkbox" data-option="trackHands"><i></i></label>
-            <label class="toggle sub"><span>Mostrar quién es mano<small>Tocá la mano o el mazo para pasarla</small></span><input type="checkbox" data-option="showMano" data-requires="trackHands"><i></i></label>
-            <label class="toggle sub"><span>Pasar la mano sola<small>Unos segundos después de anotar</small></span><input type="checkbox" data-option="autoMano" data-requires="trackHands"><i></i></label>
+            <span class="field-label">La mano</span>
+            <label class="toggle"><span>Anotar la mano sola<small>Unos segundos después de tocar a todos</small></span><input type="checkbox" data-option="autoClose"><i></i></label>
             <div class="sub-choice">
-              <span id="auto-mano-wait">Esperar</span>
-              <div class="seg" role="radiogroup" aria-labelledby="auto-mano-wait">
-                <button role="radio" data-choice="autoManoSeconds" data-value="3" data-requires="autoMano">3 s</button>
-                <button role="radio" data-choice="autoManoSeconds" data-value="5" data-requires="autoMano">5 s</button>
-                <button role="radio" data-choice="autoManoSeconds" data-value="8" data-requires="autoMano">8 s</button>
-                <button role="radio" data-choice="autoManoSeconds" data-value="12" data-requires="autoMano">12 s</button>
+              <span id="auto-close-wait">Esperar</span>
+              <div class="seg" role="radiogroup" aria-labelledby="auto-close-wait">
+                <button role="radio" data-choice="autoCloseSeconds" data-value="3" data-requires="autoClose">3 s</button>
+                <button role="radio" data-choice="autoCloseSeconds" data-value="5" data-requires="autoClose">5 s</button>
+                <button role="radio" data-choice="autoCloseSeconds" data-value="8" data-requires="autoClose">8 s</button>
+                <button role="radio" data-choice="autoCloseSeconds" data-value="12" data-requires="autoClose">12 s</button>
               </div>
             </div>
-            <label class="toggle sub"><span>Avisar antes de pasarla<small>Arriba, para adelantarla, cancelarla o deshacerla</small></span><input type="checkbox" data-option="autoManoNotice" data-requires="autoMano"><i></i></label>
+            <label class="toggle sub"><span>Avisar antes de anotarla<small>Arriba, para anotarla ya, esperar o deshacerla</small></span><input type="checkbox" data-option="autoCloseNotice" data-requires="autoClose"><i></i></label>
           </div>
 
           <div class="field">
-            <span class="field-label">Pantalla</span>
-            <label class="toggle"><span>Mostrar números</span><input type="checkbox" data-option="showNumbers"><i></i></label>
-            <label class="toggle"><span>Mostrar botones<small>Tocá para sumar y mantené para borrar</small></span><input type="checkbox" data-option="showButtons"><i></i></label>
-            <label class="toggle sub"><span>Botones +2, +3 y +4<small>Para anotar un truco o un envido de una</small></span><input type="checkbox" data-option="quickButtons" data-requires="showButtons"><i></i></label>
+            <span class="field-label">Tablero</span>
+            <label class="toggle"><span>Mostrar intercambios de cartas<small>Quién le da cartas a quién en la mano que viene</small></span><input type="checkbox" data-option="showExchanges"><i></i></label>
+            <label class="toggle"><span>Puntos de cada mano<small>En cada fila, lo que sumó cada uno además del total</small></span><input type="checkbox" data-option="showRoundPoints"><i></i></label>
           </div>
 
           <div class="field">
             <span class="field-label">Tema</span>
             <!-- Cada muestra se pinta con los colores de su tema (data-palette, ver styles.css) -->
             <div class="palette-picker" role="radiogroup" aria-label="Tema">
+              <button role="radio" data-choice="palette" data-value="queso"><span class="swatch" data-palette="queso"><i></i></span>Queso</button>
               <button role="radio" data-choice="palette" data-value="argento"><span class="swatch" data-palette="argento"><i></i></span>Argento</button>
               <button role="radio" data-choice="palette" data-value="pano"><span class="swatch" data-palette="pano"><i></i></span>Paño</button>
               <button role="radio" data-choice="palette" data-value="madera"><span class="swatch" data-palette="madera"><i></i></span>Madera</button>

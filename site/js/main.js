@@ -4,28 +4,30 @@
 //
 //   evento del usuario ──▶ dispatch(action) ──▶ reduce(state, action) ──▶ nuevo estado
 //                                                                        │
-//                                   guardar · vibrar · anunciar · render ◀┘
+//                       guardar · vibrar · anunciar · render · anotar sola ◀┘
 //
 // `state` es la única fuente de verdad. Las vistas nunca lo modifican: solo lo dibujan
 // y avisan lo que hizo el usuario llamando a dispatch().
 
-import { reduce, winner } from './game.js';
-import { autoManoAfter, noticeDelay, showsMano } from './hands.js';
-import { load, save } from './storage.js';
+import {
+  reduce, isOver, winners, autoCloseAfter, noticeDelay, closeNotice, startingNotice, fullRanking,
+} from './game.js';
+import { load, save, hasSaved } from './storage.js';
 import { VIBRATION, vibrate, createWakeLock } from './device.js';
+import { gameFromHash } from './share.js';
+import { createAppearance } from './view/appearance.js';
 import { createScoreboard } from './view/scoreboard.js';
-import { attachBoardGestures } from './view/gestures.js';
+import { createRankingBar, createRoundEditor } from './view/ranking.js';
+import { createHandChip } from './view/hand.js';
+import { createToast } from './view/toast.js';
 import { createSettings } from './view/settings.js';
+import { createSetup } from './view/setup.js';
 import { createWinnerDialog } from './view/winner.js';
 import { createShareDialog, createSharedGameOffer } from './view/share.js';
 import { setupInstall } from './view/install.js';
 import { createHelp } from './view/help.js';
-import { createHandChip } from './view/hand.js';
-import { createAppearance } from './view/appearance.js';
-import { createManoToast } from './view/mano-toast.js';
-import { createTable } from './view/table.js';
-import { gameFromHash } from './share.js';
 
+const firstTime = !hasSaved(); // antes de guardar nada
 let state = load();
 
 function dispatch(action) {
@@ -33,157 +35,152 @@ function dispatch(action) {
   state = reduce(state, action);
   if (state === previous) return; // la acción no cambió nada
 
-  manoToast.hideDone(); // el "Deshacer" del último pase ya no corresponde
+  toast.hideDone(); // el "Deshacer" de la última mano anotada ya no corresponde
   save(state);
-  giveFeedback(previous, state);
+  giveFeedback(action, previous, state);
   render();
-  scheduleManoPass(action, previous);
+  scheduleAutoClose(action, previous);
+  if (action.type === 'closeRound' && state.options.autoCloseNotice && !isOver(state)) {
+    toast.done(startingNotice(state));
+  }
 }
 
-// Pase automático de la mano: qué hacer y cuándo avisar lo deciden autoManoAfter() y
-// noticeDelay() (hands.js); acá se manejan los timers y el aviso.
-let autoMano = null;   // pase pendiente (ver autoManoAfter)
-let manoTimer = null;  // cuándo pasa
-let toastTimer = null; // cuándo aparece el aviso
-let lastPass = null;   // { mano, manoSeat, hand } de antes del último pase automático, para deshacerlo
+// ---- Anotar la mano sola ----
+//
+// Qué hacer después de cada acción y cuándo avisar lo deciden autoCloseAfter() y
+// noticeDelay() (game.js); acá se manejan los timers y el aviso.
+let closeTimer = null;  // cuándo se anota
+let noticeTimer = null; // cuándo aparece el aviso
 
-function scheduleManoPass(action, previous) {
-  const { pending, restart } = autoManoAfter(autoMano, action, previous, state);
-  autoMano = pending;
-  if (!pending || restart) stopManoWait();
-  if (!restart) return;
+function scheduleAutoClose(action, previous) {
+  const next = autoCloseAfter(action, previous, state);
+  if (next === null) return;
+  stopWaiting();
+  if (next !== 'start') return;
 
-  const wait = state.options.autoManoSeconds * 1000;
+  const wait = state.options.autoCloseSeconds * 1000;
   const deadline = Date.now() + wait;
-  toastTimer = setTimeout(() => {
-    if (!state.options.autoManoNotice || winner(state) !== null) return;
-    manoToast.countdown(state, reduce(state, { type: 'passMano' }), deadline);
+  noticeTimer = setTimeout(() => {
+    if (!state.options.autoCloseNotice || !fullRanking(state)) return;
+    toast.countdown(closeNotice(state, reduce(state, { type: 'closeRound' })).coming, deadline);
   }, noticeDelay(wait));
-  manoTimer = setTimeout(passManoNow, wait);
+  closeTimer = setTimeout(closeNow, wait);
 }
 
-function stopManoWait() {
-  clearTimeout(manoTimer);
-  clearTimeout(toastTimer);
-  manoToast.hideCountdown();
+function stopWaiting() {
+  clearTimeout(closeTimer);
+  clearTimeout(noticeTimer);
+  toast.hideCountdown();
 }
 
-// Se acabó la espera o tocaron "Ya".
-function passManoNow() {
-  autoMano = null;
-  stopManoWait();
-  if (winner(state) !== null) return;
-  const before = state;
-  dispatch({ type: 'passMano' });
-  lastPass = { mano: before.mano, manoSeat: before.manoSeat, hand: before.hand };
-  if (state.options.autoManoNotice) manoToast.done(before, state);
-}
-
-// "Cancelar": no pasa esta vez. El próximo punto arranca otra espera.
-function cancelManoPass() {
-  autoMano = null;
-  stopManoWait();
+// Se acabó la espera o tocaron "ya".
+function closeNow() {
+  stopWaiting();
+  dispatch({ type: 'closeRound' });
 }
 
 // ---- Vistas ----
 
 const appearance = createAppearance();
-const manoToast = createManoToast({
-  onNow: passManoNow,
-  onCancel: cancelManoPass,
-  onUndo: () => dispatch({ type: 'restoreHand', ...lastPass }),
+const toast = createToast({
+  onNow: closeNow,
+  onCancel: stopWaiting, // queda cargada: se anota con "Anotar" o tocando otro puesto
+  onUndo: () => dispatch({ type: 'undo' }),
 });
 const settings = createSettings({ dispatch });
-const winnerDialog = createWinnerDialog();
-const handChip = createHandChip({ dispatch });
-const table = createTable({ dispatch });
+const setup = createSetup({ dispatch });
+const winnerDialog = createWinnerDialog({ dispatch });
 const shareDialog = createShareDialog();
 const sharedGameOffer = createSharedGameOffer({
   onAccept: game => dispatch({ type: 'loadGame', game }),
 });
-const scoreboard = createScoreboard(document.getElementById('teams'), {
-  onNameClick: team => settings.open(team),
+const roundEditor = createRoundEditor({ dispatch });
+const scoreboard = createScoreboard({
+  onNameClick: player => settings.open(player),
+  onRoundClick: index => roundEditor.open(state, index),
 });
+const rankingBar = createRankingBar();
+const handChip = createHandChip({ dispatch });
 const undoButton = document.getElementById('undo-button');
 const announcer = document.getElementById('announcer');
 const wakeLock = createWakeLock();
 
-scoreboard.boards.forEach((board, team) => {
-  attachBoardGestures(board, {
-    onTap: () => dispatch({ type: 'add', team, points: 1 }),
-    onErase: () => dispatch({ type: 'subtract', team }),
-    onEraseStart: () => state.options.vibrate && vibrate(VIBRATION.holdStart),
-    canErase: () => state.teams[team].score > 0 && winner(state) === null,
-  });
-});
-
 function render() {
   appearance.render(state);
-  document.body.classList.toggle('hide-nums', !state.options.showNumbers);
-  document.body.classList.toggle('no-quick', !state.options.quickButtons);
-  document.body.classList.toggle('no-buttons', !state.options.showButtons);
-  document.body.classList.toggle('hide-mano', !showsMano(state));
-  undoButton.disabled = state.history.length === 0;
+  undoButton.disabled = state.rounds.length === 0 && state.ranking.length === 0;
   scoreboard.render(state);
-  settings.render(state);
-  winnerDialog.render(state);
   handChip.render(state);
-  table.render(state);
+  rankingBar.render(state);
+  settings.render(state);
+  setup.render(state);
+  winnerDialog.render(state);
   shareDialog.render(state);
   wakeLock.setEnabled(state.options.keepAwake);
 }
 
-// Vibración y aviso para lectores de pantalla cuando cambia un puntaje o la mano.
-function giveFeedback(previous, next) {
-  if (next.mano !== previous.mano && showsMano(next)) {
-    announcer.textContent = `Es mano ${next.teams[next.mano].name}`;
+// Vibración y aviso para lectores de pantalla: al tocar un puesto, al anotar y al ganar.
+function giveFeedback(action, previous, next) {
+  const name = player => next.players[player].name;
+  const buzz = pattern => next.options.vibrate && vibrate(pattern);
+
+  if (!isOver(previous) && isOver(next)) {
+    const won = winners(next).map(name).join(' y ');
+    announce(`Terminó la partida. ${winners(next).length > 1 ? 'Ganaron' : 'Ganó'} ${won}`);
+    buzz(VIBRATION.win);
+  } else if (next.rounds.length > previous.rounds.length) {
+    const { title, detail } = startingNotice(next);
+    announce(`Mano anotada. ${title}. ${detail}`);
+    buzz(VIBRATION.close);
+  } else if (action.type === 'rank') {
+    const place = next.ranking.indexOf(action.player);
+    const order = fullRanking(next);
+    if (place === -1) {
+      announce(`${name(action.player)}, sin puesto`);
+      buzz(VIBRATION.unrank);
+    } else {
+      announce(`${name(action.player)}, ${place + 1}º${order ? `. ${name(order.at(-1))} queda último` : ''}`);
+      buzz(VIBRATION.rank);
+    }
+  } else if (next.rounds.length < previous.rounds.length) {
+    announce(`Se volvió a abrir la mano ${previous.rounds.length}`);
   }
+}
 
-  const changed = next.teams.findIndex((team, i) => team.score !== previous.teams[i].score);
-  if (changed === -1) return;
-
-  const team = next.teams[changed];
-  announcer.textContent = `${team.name} ${team.score}`;
-
-  if (!next.options.vibrate) return;
-  if (winner(previous) === null && winner(next) !== null) vibrate(VIBRATION.win);
-  else if (team.score > previous.teams[changed].score) vibrate(VIBRATION.point);
-  else vibrate(VIBRATION.erase);
+function announce(text) {
+  announcer.textContent = text;
 }
 
 // ---- Botones con data-action ----
 
 // Traduce un botón con data-action (ver index.html) a una acción del juego.
 function actionFor(button) {
-  const column = button.closest('[data-team]');
-  const team = column ? Number(column.dataset.team) : null;
-
   switch (button.dataset.action) {
-    case 'add': return { type: 'add', team, points: Number(button.dataset.points) };
-    case 'subtract': return { type: 'subtract', team };
+    case 'rank': return { type: 'rank', player: Number(button.dataset.player) };
+    case 'clearRanking': return { type: 'clearRanking' };
+    case 'closeRound': return { type: 'closeRound' };
     case 'undo': return { type: 'undo' };
     case 'newGame': return { type: 'newGame' };
-    case 'setTarget': return { type: 'setTarget', target: Number(button.dataset.target) };
-    case 'setPlayerCount': return { type: 'setPlayerCount', count: Number(button.dataset.count) };
-    case 'passMano': return { type: 'passMano' };
+    case 'clearWins': return { type: 'clearWins' };
     default: throw new Error(`data-action desconocida: ${button.dataset.action}`);
   }
 }
 
 document.addEventListener('click', event => {
   const button = event.target.closest('button[data-action]');
-  if (button) dispatch(actionFor(button));
+  if (button && !button.disabled) dispatch(actionFor(button));
 });
 
 // Si se abrió un link con una partida compartida, ofrecer cargarla.
 function offerSharedGame() {
   const game = gameFromHash(location.hash);
   if (game) sharedGameOffer.offer(game, state);
+  return Boolean(game);
 }
 window.addEventListener('hashchange', offerSharedGame);
 
 render();
-offerSharedGame();
+// La primera vez se arma la partida, salvo que se haya abierto con una compartida.
+if (!offerSharedGame() && firstTime) setup.open();
 setupInstall();
 createHelp();
 navigator.serviceWorker?.register('sw.js');

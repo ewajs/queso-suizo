@@ -1,153 +1,178 @@
-// Chip con el número de mano y si es de Pica Pica, y el popup para corregirlo.
+// Chip de la mano que se juega, y el selector de quién mezcla la primera.
 //
-// El chip se ve cuando la app sigue las manos ("Seguir las manos" en Opciones). Queda
-// sobre la línea que divide los equipos:
-//   - centrado, lo de todos: "Mano 7" y, en Pica Pica, "Pica Pica 2/3" (y cambia de color);
-//   - abajo, quién es mano (con la mano) y quién da (con el mazo), cada uno del lado de su
-//     equipo. En una redonda y en un duelo de uno contra uno es una línea; en el Pica Pica
-//     de a 8, los cuatro del duelo en dos líneas, en orden de la mesa.
-// Tocarlo abre la edición: quién es mano, número, tipo de mano y duelo.
+// El chip dice el número de mano, quién mezcla y, si está la opción, quién le da cartas a
+// quién (sale de cómo terminó la anterior):
+//   Mano 5 · Mezcla Caro
+//   Caro → Ana  su mejor carta  ↩ la que quiera
+// En la primera mano no hay intercambios: "8 cartas a cada uno", y tocarlo abre el
+// selector de quién mezcla, con "Sortear". En un desempate cambia de color.
 
 import {
-  picaPicaEnabled, isPicaPicaHand, duelsPerPicaPica, tracksHands, currentDeal, duelOffset,
-} from '../hands.js';
-import { shortPlayerName, teamOfSeat } from '../table.js';
+  handNumber, dealer, exchanges, isTiebreak, isOver, CARDS_PER_PLAYER, exchangeText,
+} from '../game.js';
 import { createDialog } from './dialog.js';
+import { restartAnimation } from './scoreboard.js';
+
+const ARROW = '<svg class="swap-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-5-5 5 5-5 5"/></svg>';
+const BACK = '<svg class="swap-back-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>';
 
 export function createHandChip({ dispatch }) {
   const chip = document.getElementById('hand-chip');
-  const number = document.getElementById('hand-number');
-  const duel = document.getElementById('hand-duel');
-  const players = document.getElementById('hand-players');
-  const editor = createHandEditor({ dispatch });
+  const title = document.getElementById('hand-title');
+  const detail = document.getElementById('hand-detail');
+  const picker = createDealerPicker({ dispatch });
   let current = null;
-  let wasPica = null;
+  let shownKey = null;
 
-  chip.addEventListener('click', () => editor.open(current));
+  chip.addEventListener('click', () => {
+    if (current && current.rounds.length === 0) picker.open(current);
+  });
 
   function render(state) {
     current = state;
-    chip.hidden = !tracksHands(state);
+    picker.render(state);
+    chip.hidden = isOver(state);
     if (chip.hidden) return;
 
-    const pica = isPicaPicaHand(state);
-    const { hand } = state;
-    number.textContent = `Mano ${hand.number}`;
-    duel.textContent = pica ? `${hand.duels + 1}/${duelsPerPicaPica(state.playerCount)}` : '';
-    chip.classList.toggle('pica', pica);
+    const number = handNumber(state);
+    const dealerName = state.players[dealer(state)].name;
+    const tiebreak = isTiebreak(state);
+    const first = state.rounds.length === 0;
+    const swaps = state.options.showExchanges ? exchanges(state) : [];
 
-    const deal = currentDeal(state);
-    renderPlayers(players, state, deal);
-    const who = `, es mano ${state.players[deal.mano]} y da ${state.players[deal.dealer]}`;
-    chip.setAttribute('aria-label', `${pica ? 'Pica Pica, ' : ''}mano ${hand.number}${who}. Tocá para editar`);
+    title.innerHTML = '';
+    title.append(`Mano ${number} · Mezcla `, bold(dealerName));
+    if (tiebreak) title.insertAdjacentHTML('beforeend', ' <span class="hand-tag">Desempate</span>');
 
-    if (wasPica !== null && pica !== wasPica) {
-      chip.classList.remove('pop');
-      void chip.offsetWidth; // forzar reflow para que la animación arranque de nuevo
-      chip.classList.add('pop');
+    if (swaps.length) {
+      detail.replaceChildren(...swaps.map(swap => swapLine(state, swap)));
+      // con nombres largos no entra todo en un renglón: primero se va "↩ la que quiera"
+      chip.classList.remove('compact');
+      const overflows = () => [...detail.querySelectorAll('.swap, .swap b')]
+        .some(element => element.scrollWidth > element.clientWidth);
+      if (!chip.hidden && overflows()) chip.classList.add('compact');
+    } else {
+      detail.textContent = `${CARDS_PER_PLAYER} cartas a cada uno${first ? ' · tocá para elegir quién mezcla' : ''}`;
     }
-    wasPica = pica;
+
+    chip.classList.toggle('tiebreak', tiebreak);
+    chip.classList.toggle('pickable', first);
+    chip.setAttribute('aria-disabled', String(!first));
+    chip.setAttribute('aria-label', [
+      `Mano ${number}${tiebreak ? ', desempate' : ''}. Mezcla ${dealerName}`,
+      ...swaps.map(swap => `${exchangeText(state, swap)}, y le devuelve la que quiera`),
+      swaps.length ? '' : `${CARDS_PER_PLAYER} cartas a cada uno`,
+      first ? 'Tocá para elegir quién mezcla' : '',
+    ].filter(Boolean).join('. '));
+
+    // late cuando cambia la mano o quién mezcla
+    const key = `${number}-${dealerName}-${tiebreak}`;
+    if (shownKey !== null && key !== shownKey) restartAnimation(chip, 'pop');
+    shownKey = key;
   }
 
   return { render };
 }
 
-// Los que juegan, de a dos por línea en orden de la mesa: el primero con la mano y el
-// último con el mazo. En una redonda solo la mano y el que da; en un duelo, todos los del
-// duelo. Dos lugares seguidos son siempre de equipos distintos, así que cada línea tiene
-// uno de cada lado: la grilla del chip (dos columnas) los pone del lado de su equipo.
-function renderPlayers(container, state, deal) {
-  const seats = isPicaPicaHand(state) ? deal.seats : [deal.mano, deal.dealer];
-  const cells = seats.map(seat => {
-    const cell = document.createElement('span');
-    cell.className = 'hand-player';
-    cell.dataset.team = teamOfSeat(seat);
-    const icon = seat === deal.mano ? 'icon-mano' : seat === deal.dealer ? 'icon-mazo' : null;
-    if (icon) cell.insertAdjacentHTML('beforeend', `<svg class="hand-icon"><use href="#${icon}"/></svg>`);
-    const name = document.createElement('span');
-    name.textContent = shortPlayerName(state, seat);
-    cell.append(name);
-    return cell;
-  });
-  container.replaceChildren(...cells);
+function bold(text) {
+  const element = document.createElement('b');
+  element.textContent = text;
+  return element;
 }
 
-// Popup para editar la mano. Trabaja sobre un borrador y recién "Listo" lo aplica.
-function createHandEditor({ dispatch }) {
-  const dialog = createDialog(document.getElementById('hand-editor'));
-  const numberOutput = document.getElementById('hand-editor-number');
-  const minus = document.getElementById('hand-editor-minus');
-  const picaSection = document.getElementById('hand-editor-pica');
-  const kindButtons = picaSection.querySelectorAll('[data-pica]');
-  const duelsSection = document.getElementById('hand-editor-duels');
-  const duelSeg = document.getElementById('hand-editor-duel');
-  const manoOutput = document.getElementById('hand-editor-mano');
-  let players = [];  // los nombres de los que juegan, en orden
-  let draft = null; // { mano (lugar, el mismo que muestra el chip), number, pica, duel, duels }
+// "Caro → Ana  su mejor carta  ↩ la que quiera"
+function swapLine(state, { from, to, card }) {
+  const line = document.createElement('span');
+  line.className = 'swap';
+  const names = document.createElement('span');
+  names.className = 'swap-names';
+  names.append(bold(state.players[from].name));
+  names.insertAdjacentHTML('beforeend', ARROW);
+  names.append(bold(state.players[to].name));
+  const what = document.createElement('span');
+  what.className = 'swap-card';
+  what.textContent = card === 1 ? 'su mejor carta' : 'su 2ª mejor';
+  const back = document.createElement('span');
+  back.className = 'swap-back';
+  back.innerHTML = BACK;
+  back.append('la que quiera');
+  line.append(names, what, back);
+  return line;
+}
 
-  function open(state) {
-    const pica = isPicaPicaHand(state);
-    players = state.players.slice(0, state.playerCount);
-    draft = {
-      mano: currentDeal(state).mano,
-      number: state.hand.number,
-      pica,
-      duel: pica ? state.hand.duels + 1 : 1,
-      duels: duelsPerPicaPica(state.playerCount),
-    };
-    picaSection.hidden = !picaPicaEnabled(state);
-    duelSeg.replaceChildren(...Array.from({ length: draft.duels }, (_, i) => {
-      const button = document.createElement('button');
-      button.setAttribute('role', 'radio');
-      button.dataset.duel = i + 1;
-      button.textContent = i + 1;
-      return button;
-    }));
-    update();
-    dialog.open({ focus: document.getElementById('hand-editor-save') });
-  }
+// Quién mezcla la primera mano: tocar un nombre, o "Sortear", que da unas vueltas por la
+// mesa y se frena en uno al azar.
+function createDealerPicker({ dispatch }) {
+  const dialog = createDialog(document.getElementById('dealer-picker'));
+  const list = document.getElementById('dealer-picker-list');
+  const draw = document.getElementById('dealer-picker-draw');
+  let state = null;
+  let drawing = false;
 
   function update() {
-    manoOutput.textContent = players[draft.mano];
-    numberOutput.textContent = draft.number;
-    minus.disabled = draft.number <= 1;
-    kindButtons.forEach(button => {
-      button.setAttribute('aria-checked', String((button.dataset.pica === 'true') === draft.pica));
-    });
-    // se oculta sin sacarlo, así el popup no cambia de alto al elegir redonda o Pica Pica
-    duelsSection.classList.toggle('off', !draft.pica);
-    duelSeg.querySelectorAll('[data-duel]').forEach(button => {
-      button.setAttribute('aria-checked', String(Number(button.dataset.duel) === draft.duel));
+    if (!state || !dialog.isOpen()) return;
+    const chosen = state.firstDealer;
+    if (list.children.length !== state.players.length) {
+      list.replaceChildren(...state.players.map((_, player) => {
+        const row = document.createElement('button');
+        row.className = 'rank-row';
+        row.setAttribute('role', 'radio');
+        row.dataset.player = player;
+        row.innerHTML = `<span class="rank-badge">${DECK}</span><span class="rank-row-name"></span>`;
+        return row;
+      }));
+    }
+    [...list.children].forEach((row, player) => {
+      row.querySelector('.rank-row-name').textContent = state.players[player].name;
+      row.setAttribute('aria-checked', String(player === chosen));
+      row.dataset.state = player === chosen ? 'set' : 'open';
     });
   }
 
-  const moveMano = step => {
-    draft.mano = (draft.mano + step + players.length) % players.length;
-    update();
+  list.addEventListener('click', event => {
+    const row = event.target.closest('[data-player]');
+    if (row && !drawing) dispatch({ type: 'setFirstDealer', player: Number(row.dataset.player) });
+  });
+
+  // Unas vueltas por la mesa, cada vez más lentas, y se frena en el elegido.
+  draw.addEventListener('click', () => {
+    if (drawing || !state) return;
+    const count = state.players.length;
+    const pick = Math.floor(Math.random() * count);
+    const steps = count * 2 + ((pick - state.firstDealer + count) % count);
+    const rows = [...list.children];
+    drawing = true;
+    draw.disabled = true;
+    let step = 0;
+    const tick = () => {
+      const at = (state.firstDealer + step) % count;
+      rows.forEach((row, player) => row.classList.toggle('spin', player === at));
+      if (step === steps) {
+        rows.forEach(row => row.classList.remove('spin'));
+        dispatch({ type: 'setFirstDealer', player: pick });
+        restartAnimation(rows[pick], 'pop');
+        drawing = false;
+        draw.disabled = false;
+        return;
+      }
+      step += 1;
+      setTimeout(tick, 50 + 220 * (step / steps) ** 2);
+    };
+    tick();
+  });
+  document.getElementById('dealer-picker-close').addEventListener('click', () => dialog.close());
+
+  return {
+    open(next) {
+      state = next;
+      dialog.open({ focus: false });
+      update();
+    },
+    render(next) {
+      state = next;
+      update();
+    },
   };
-  document.getElementById('hand-editor-prev').addEventListener('click', () => moveMano(-1));
-  document.getElementById('hand-editor-next').addEventListener('click', () => moveMano(1));
-  minus.addEventListener('click', () => { draft.number = Math.max(1, draft.number - 1); update(); });
-  document.getElementById('hand-editor-plus').addEventListener('click', () => { draft.number += 1; update(); });
-  kindButtons.forEach(button => button.addEventListener('click', () => {
-    draft.pica = button.dataset.pica === 'true';
-    update();
-  }));
-  duelSeg.addEventListener('click', event => {
-    const button = event.target.closest('[data-duel]');
-    if (!button) return;
-    draft.duel = Number(button.dataset.duel);
-    update();
-  });
-
-  document.getElementById('hand-editor-save').addEventListener('click', () => {
-    // en el Pica Pica se elige la mano del duelo: la de la mano está unos lugares antes
-    const offset = draft.pica ? duelOffset(players.length, draft.duel - 1) : 0;
-    dispatch({ type: 'setManoSeat', seat: (draft.mano - offset + players.length * 4) % players.length });
-    dispatch({ type: 'setHand', number: draft.number, pica: draft.pica, duel: draft.duel });
-    dialog.close();
-  });
-  document.getElementById('hand-editor-cancel').addEventListener('click', () => dialog.close());
-
-  return { open };
 }
+
+const DECK = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="3" width="12" height="16" rx="2"/><path d="M5 7v12a2 2 0 0 0 2 2h9"/></svg>';
