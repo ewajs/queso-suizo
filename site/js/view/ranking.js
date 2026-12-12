@@ -65,10 +65,7 @@ export function createRankingBar() {
     shownRanking = order;
 
     const number = handNumber(state);
-    // completa, el título se acorta: al lado va "Anotar"
-    title.textContent = complete ? `Mano ${number} cargada`
-      : isTiebreak(state) ? `Desempate: ¿cómo terminó la mano ${number}?`
-        : `¿Cómo terminó la mano ${number}?`;
+    title.textContent = `Mano ${number}: ${isTiebreak(state) ? 'Desempate' : 'Resultados'}`;
     if (complete) {
       const last = state.players[order.at(-1)].name;
       hint.textContent = `${last} queda último${state.options.autoClose ? ' · se anota sola' : ''}`;

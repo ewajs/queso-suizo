@@ -537,6 +537,7 @@ button:focus-visible, .board:focus-visible, input:focus-visible, .toggle input:f
 }
 
 .player {
+  position: relative;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -599,6 +600,19 @@ button:focus-visible, .board:focus-visible, input:focus-visible, .toggle input:f
   display: none;
 }
 
+/* total, puesto y barrita: tocarlos abre cómo le va */
+.player-stats {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  border-radius: 10px;
+}
+
+.player-stats:active {
+  background: var(--press);
+}
+
 .player-total {
   font-family: var(--display);
   font-size: 38px;
@@ -652,8 +666,33 @@ button:focus-visible, .board:focus-visible, input:focus-visible, .toggle input:f
   clip-path: polygon(50% 0, 63% 35%, 100% 38%, 71% 61%, 81% 100%, 50% 78%, 19% 100%, 29% 61%, 0 38%, 37% 35%);
 }
 
+/* pasa al frente: la cabecera late y aparece una coronita un momento */
+.lead-crown {
+  position: absolute;
+  top: -9px;
+  left: 50%;
+  width: 20px;
+  height: 20px;
+  fill: var(--sun);
+  stroke: var(--sun-ink);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  opacity: 0;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.player.takes-lead {
+  animation: lead-pop .6s ease-out;
+}
+
+.player.takes-lead .lead-crown {
+  animation: crown 1.3s ease-out;
+}
+
 /* cuánto le falta para el límite */
 .player-progress {
+  display: block;
   width: 78%;
   height: 4px;
   margin-top: 5px;
@@ -1092,6 +1131,31 @@ button:focus-visible, .board:focus-visible, input:focus-visible, .toggle input:f
 #dealer-picker-list .rank-row.spin {
   border-color: var(--sun);
   background: color-mix(in srgb, var(--sun) 28%, var(--felt));
+}
+
+/* cómo le va a un jugador */
+.stats {
+  margin: 0 0 12px;
+  text-align: left;
+}
+
+.stats div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 4px;
+  border-top: 1px solid var(--line);
+  font-size: 15px;
+}
+
+.stats dt {
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.stats dd {
+  margin: 0;
+  font-weight: 800;
 }
 
 #round-editor-save:disabled,
@@ -1856,6 +1920,10 @@ button:focus-visible, .board:focus-visible, input:focus-visible, .toggle input:f
 .toast-text strong {
   display: block;
   font-size: 15px;
+}
+
+.toast-text small:empty {
+  display: none;
 }
 
 .toast-text small {
@@ -2947,6 +3015,27 @@ button:focus-visible, .board:focus-visible, input:focus-visible, .toggle input:f
 @keyframes row-glow {
   0%, 30% {
     background: color-mix(in srgb, var(--accent) 38%, transparent);
+  }
+}
+
+@keyframes lead-pop {
+  35% {
+    transform: scale(1.06);
+    box-shadow: 0 0 0 3px var(--accent);
+  }
+}
+
+@keyframes crown {
+  0% {
+    opacity: 0;
+    transform: translateX(-50%) translateY(6px) scale(.5);
+  }
+  25%, 75% {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0) scale(1);
+  }
+  100% {
+    opacity: 0;
   }
 }
 

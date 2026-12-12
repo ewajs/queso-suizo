@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   createInitialState, reduce, totals, runningTotals, places, winners, isOver, isTiebreak, dealer,
   exchanges, fullRanking, rankingComplete, handNumber, pointsFor, roundPoints, autoCloseAfter,
-  closeNotice, startingNotice, defaultTarget, completeOrder, toggleRank,
+  closeNotice, startingNotice, defaultTarget, completeOrder, toggleRank, playerStats,
 } from '../site/js/game.js';
 import { swapsToArrange } from '../site/js/game.js';
 
@@ -241,4 +241,12 @@ test('swapsToArrange: quitar y agregar jugadores sin que se muevan las ganadas',
   assert.deepEqual(state.players.slice(0, 2).map(p => p.wins), [2, 4]);
   // nadie se mueve
   assert.deepEqual(swapsToArrange([0, 1, 2, 3, null], 4), []);
+});
+
+test('estadísticas de un jugador: primeros, últimos, promedio y racha', () => {
+  let state = fresh(3);
+  assert.deepEqual(playerStats(state, 0), { rounds: 0, firsts: 0, lasts: 0, averagePlace: null, bestStreak: 0, wins: 0 });
+  for (const order of [[0, 1, 2], [0, 2, 1], [1, 0, 2], [0, 1, 2], [2, 1, 0]]) state = play(state, order);
+  assert.deepEqual(playerStats(state, 0), { rounds: 5, firsts: 3, lasts: 1, averagePlace: 8 / 5, bestStreak: 2, wins: 0 });
+  assert.equal(playerStats(state, 2).lasts, 3);
 });

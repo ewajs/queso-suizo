@@ -16,7 +16,7 @@ import { load, save, hasSaved } from './storage.js';
 import { VIBRATION, vibrate, createWakeLock } from './device.js';
 import { gameFromHash } from './share.js';
 import { createAppearance } from './view/appearance.js';
-import { createScoreboard } from './view/scoreboard.js';
+import { createScoreboard, createPlayerStats } from './view/scoreboard.js';
 import { createRankingBar, createRoundEditor } from './view/ranking.js';
 import { createHandChip } from './view/hand.js';
 import { createToast } from './view/toast.js';
@@ -41,7 +41,7 @@ function dispatch(action) {
   render();
   scheduleAutoClose(action, previous);
   if (action.type === 'closeRound' && state.options.autoCloseNotice && !isOver(state)) {
-    toast.done(startingNotice(state));
+    toast.done({ title: `Mano ${state.rounds.length} anotada`, detail: '' });
   }
 }
 
@@ -95,9 +95,11 @@ const sharedGameOffer = createSharedGameOffer({
   onAccept: game => dispatch({ type: 'loadGame', game }),
 });
 const roundEditor = createRoundEditor({ dispatch });
+const playerStats = createPlayerStats();
 const scoreboard = createScoreboard({
   onNameClick: player => settings.open(player),
   onRoundClick: index => roundEditor.open(state, index),
+  onStatsClick: player => playerStats.open(state, player),
 });
 const rankingBar = createRankingBar();
 const handChip = createHandChip({ dispatch });

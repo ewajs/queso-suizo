@@ -3,11 +3,11 @@
 // detalle (los textos salen de closeNotice() en game.js):
 //   - countdown(): "Anotando la mano 7…" y cuánto suma cada uno, con cancelar y "ya", y
 //     una barra abajo que se vacía
-//   - done(): la mano que viene, quién mezcla y los intercambios, con deshacer y cerrar,
-//     unos segundos
+//   - done(): "Mano 7 anotada", con deshacer, un par de segundos (lo de la mano que
+//     viene ya lo dice el chip)
 // Solo muestra: cuándo aparece y qué hace cada botón lo decide main.js.
 
-const DONE_MS = 5000; // cuánto queda a la vista el aviso de la mano nueva
+const DONE_MS = 2500; // cuánto queda a la vista el aviso de la mano anotada
 
 export function createToast({ onNow, onCancel, onUndo }) {
   const toast = document.getElementById('toast');

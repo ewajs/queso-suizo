@@ -218,6 +218,34 @@ export function swapsToArrange(from, count) {
   return swaps;
 }
 
+// Cómo le fue a `player` en las manos anotadas: cuántas veces salió primero y último, su
+// puesto promedio (1 = primero; null sin manos), su mejor racha de primeros seguidos y
+// sus partidas ganadas.
+export function playerStats(state, player) {
+  let firsts = 0, lasts = 0, placeSum = 0, streak = 0, bestStreak = 0;
+  for (const order of state.rounds) {
+    const place = order.indexOf(player);
+    placeSum += place + 1;
+    if (place === order.length - 1) lasts += 1;
+    if (place === 0) {
+      firsts += 1;
+      streak += 1;
+      bestStreak = Math.max(bestStreak, streak);
+    } else {
+      streak = 0;
+    }
+  }
+  const played = state.rounds.length;
+  return {
+    rounds: played,
+    firsts,
+    lasts,
+    averagePlace: played ? placeSum / played : null,
+    bestStreak,
+    wins: state.players[player].wins,
+  };
+}
+
 // ---- Reducer ----
 
 export function reduce(state, action) {

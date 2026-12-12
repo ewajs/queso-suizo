@@ -114,15 +114,19 @@
   <!-- Cabecera de la columna de un jugador. js/view/scoreboard.js la clona una vez por jugador. -->
   <template id="player-template">
     <div class="player">
+      <svg class="lead-crown" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5Z"/></svg>
+      <!-- el nombre abre los ajustes; el resto de la cabecera, cómo le va -->
       <button class="player-name" data-ref="nameButton"><span class="player-name-text" data-ref="name"></span></button>
-      <div class="player-total" data-ref="total"></div>
-      <!-- puesto, el mazo si mezcla y las partidas ganadas -->
-      <div class="player-meta">
-        <span class="player-place" data-ref="place"></span>
-        <span class="dealer-badge" data-ref="dealer" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="8" y="3" width="12" height="16" rx="2"/><path d="M5 7v12a2 2 0 0 0 2 2h9"/></svg></span>
-        <span class="player-wins" data-ref="wins"></span>
-      </div>
-      <div class="player-progress" aria-hidden="true"><i data-ref="progress"></i></div>
+      <button class="player-stats" data-ref="statsButton">
+        <span class="player-total" data-ref="total"></span>
+        <!-- puesto, el mazo si mezcla y las partidas ganadas -->
+        <span class="player-meta">
+          <span class="player-place" data-ref="place"></span>
+          <span class="dealer-badge" data-ref="dealer" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="8" y="3" width="12" height="16" rx="2"/><path d="M5 7v12a2 2 0 0 0 2 2h9"/></svg></span>
+          <span class="player-wins" data-ref="wins"></span>
+        </span>
+        <span class="player-progress" aria-hidden="true"><i data-ref="progress"></i></span>
+      </button>
     </div>
   </template>
 
@@ -258,6 +262,16 @@
       <div class="rank-list" id="round-editor-list"></div>
       <button class="btn-accent" id="round-editor-save">Guardar</button>
       <button class="btn-text" id="round-editor-cancel">Cancelar</button>
+    </div>
+  </div>
+
+  <!-- Cómo le va a un jugador (js/view/scoreboard.js): se abre tocando su total -->
+  <div class="modal" id="player-stats">
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="player-stats-title">
+      <h2 id="player-stats-title"></h2>
+      <p id="player-stats-summary"></p>
+      <dl class="stats" id="player-stats-list"></dl>
+      <button class="btn-text" id="player-stats-close">Cerrar</button>
     </div>
   </div>
 

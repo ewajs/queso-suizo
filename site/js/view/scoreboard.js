@@ -8,12 +8,13 @@
 //
 // Solo dibuja: los totales, los puestos y quién mezcla salen de game.js.
 
-import { runningTotals, totals, places, dealer, isOver, playerCount } from '../game.js';
+import { runningTotals, totals, places, dealer, isOver, playerCount, playerStats } from '../game.js';
+import { createDialog } from './dialog.js';
 
 const COUNT_UP_MS = 450;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
-export function createScoreboard({ onNameClick, onRoundClick }) {
+export function createScoreboard({ onNameClick, onRoundClick, onStatsClick }) {
   const board = document.getElementById('board');
   const head = document.getElementById('board-head');
   const targetLabel = document.getElementById('board-target');
@@ -26,6 +27,7 @@ export function createScoreboard({ onNameClick, onRoundClick }) {
   let shownTotals = null; // lo que muestra cada total ahora (para el count-up)
   let renderedKey = null;   // qué dibujan las filas, para no rehacerlas si no cambió
   let renderedRounds = null; // las manos dibujadas, para animar la nueva o la corregida
+  let shownLeader = null;    // el único que iba primero (o null), para festejar al que pasa al frente
 
   rows.addEventListener('click', event => {
     const row = event.target.closest('[data-index]');
@@ -40,6 +42,7 @@ export function createScoreboard({ onNameClick, onRoundClick }) {
       const column = { root };
       for (const element of root.querySelectorAll('[data-ref]')) column[element.dataset.ref] = element;
       column.nameButton.addEventListener('click', () => onNameClick(player));
+      column.statsButton.addEventListener('click', () => onStatsClick(player));
       head.append(root);
       return column;
     });
@@ -72,8 +75,18 @@ export function createScoreboard({ onNameClick, onRoundClick }) {
         wins ? column.wins.title : '',
         'Tocá para cambiar el nombre',
       ].filter(Boolean).join(', '));
+      column.statsButton.setAttribute('aria-label', `Cómo le va a ${name}`);
       countUp(column.total, shownTotals?.[player] ?? score, score);
     });
+
+    // al anotar una mano, si hay un primero nuevo (solo), su cabecera lo festeja
+    const leaders = played ? place.flatMap((p, player) => (p === 0 ? [player] : [])) : [];
+    const leader = leaders.length === 1 ? leaders[0] : null;
+    const scored = shownTotals && state.rounds.length === (renderedRounds?.length ?? -1) + 1;
+    if (scored && leader !== null && leader !== shownLeader) {
+      restartAnimation(columns[leader].root, 'takes-lead');
+    }
+    shownLeader = leader;
     shownTotals = scores;
   }
 
@@ -174,4 +187,41 @@ export function restartAnimation(element, className) {
   element.classList.remove(className);
   void element.offsetWidth; // forzar reflow para que la animación arranque de nuevo
   element.classList.add(className);
+}
+
+// Cómo le va a un jugador: primeros, últimos, puesto promedio, racha y ganadas.
+export function createPlayerStats() {
+  const dialog = createDialog(document.getElementById('player-stats'));
+  const title = document.getElementById('player-stats-title');
+  const summary = document.getElementById('player-stats-summary');
+  const list = document.getElementById('player-stats-list');
+  document.getElementById('player-stats-close').addEventListener('click', () => dialog.close());
+
+  return {
+    open(state, player) {
+      const stats = playerStats(state, player);
+      const times = n => (n === 1 ? '1 vez' : `${n} veces`);
+      title.textContent = state.players[player].name;
+      summary.textContent = stats.rounds
+        ? `${totals(state)[player]} puntos en ${stats.rounds === 1 ? '1 mano' : `${stats.rounds} manos`}`
+        : 'Todavía no hay manos anotadas';
+      const rows = [
+        ['Salió 1º', times(stats.firsts)],
+        ['Salió último', times(stats.lasts)],
+        ['Puesto promedio', stats.averagePlace === null ? '—' : `${stats.averagePlace.toFixed(1).replace('.', ',')}º`],
+        ['Mejor racha de 1º', stats.bestStreak === 1 ? '1 mano' : `${stats.bestStreak} manos`],
+        ['Partidas ganadas', String(stats.wins)],
+      ];
+      list.replaceChildren(...rows.map(([label, value]) => {
+        const row = document.createElement('div');
+        const dt = document.createElement('dt');
+        const dd = document.createElement('dd');
+        dt.textContent = label;
+        dd.textContent = value;
+        row.append(dt, dd);
+        return row;
+      }));
+      dialog.open({ focus: document.getElementById('player-stats-close') });
+    },
+  };
 }
