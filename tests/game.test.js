@@ -1,176 +1,214 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createInitialState, reduce, winner, standing, playerCountLabel, HISTORY_LIMIT } from '../site/js/game.js';
+import {
+  createInitialState, reduce, totals, runningTotals, places, winners, isOver, isTiebreak, dealer,
+  exchanges, fullRanking, rankingComplete, handNumber, pointsFor, roundPoints, autoCloseAfter,
+  closeNotice, startingNotice, defaultTarget,
+} from '../site/js/game.js';
 
-// Aplica varias acciones seguidas y devuelve el estado final.
-function play(state, ...actions) {
-  return actions.reduce(reduce, state);
-}
+const run = (state, actions) => actions.reduce(reduce, state);
+// Anota una mano con el orden dado (del primero al último).
+const play = (state, order) => run(state, [
+  ...order.slice(0, -1).map(player => ({ type: 'rank', player })),
+  { type: 'closeRound' },
+]);
+const fresh = (count = 4) => createInitialState(['Ana', 'Beto', 'Caro', 'Dani', 'Eli'].slice(0, count));
 
-const add = (team, points = 1) => ({ type: 'add', team, points });
-const subtract = team => ({ type: 'subtract', team });
-const undo = { type: 'undo' };
-
-function scores(state) {
-  return state.teams.map(team => team.score);
-}
-
-test('sumar puntos a un equipo', () => {
-  const state = play(createInitialState(), add(0), add(0, 3), add(1, 2));
-  assert.deepEqual(scores(state), [4, 2]);
+test('el límite por defecto es jugadores × 10', () => {
+  assert.equal(fresh(3).target, 30);
+  assert.equal(fresh(4).target, 40);
+  assert.equal(defaultTarget(5), 50);
 });
 
-test('no se pasa del puntaje de la partida y cuenta la ganada', () => {
-  const state = play(createInitialState(), { type: 'setTarget', target: 15 }, add(0, 13), add(0, 4));
-  assert.deepEqual(scores(state), [15, 0]);
-  assert.equal(winner(state), 0);
-  assert.equal(state.teams[0].wins, 1);
+test('puntos por puesto: el primero suma tantos como jugadores', () => {
+  assert.equal(pointsFor(0, 4), 4);
+  assert.equal(pointsFor(3, 4), 1);
+  assert.deepEqual(roundPoints([2, 0, 3, 1]), [3, 1, 4, 2]);
 });
 
-test('con la partida terminada no se puede sumar ni restar', () => {
-  const won = play(createInitialState(), { type: 'setTarget', target: 15 }, add(1, 15));
-  assert.equal(reduce(won, add(0)), won);
-  assert.equal(reduce(won, subtract(1)), won);
+test('cargar una mano: todos menos uno, el último se completa solo', () => {
+  let state = run(fresh(4), [{ type: 'rank', player: 2 }, { type: 'rank', player: 0 }]);
+  assert.equal(fullRanking(state), null);
+  state = reduce(state, { type: 'rank', player: 3 });
+  assert.deepEqual(fullRanking(state), [2, 0, 3, 1]);
+  assert.ok(rankingComplete(state));
+  // tocar al que falta no hace nada
+  assert.equal(reduce(state, { type: 'rank', player: 1 }), state);
+  state = reduce(state, { type: 'closeRound' });
+  assert.deepEqual(state.rounds, [[2, 0, 3, 1]]);
+  assert.deepEqual(state.ranking, []);
+  assert.deepEqual(totals(state), [3, 1, 4, 2]);
 });
 
-test('restar no baja de cero', () => {
-  const state = createInitialState();
-  assert.equal(reduce(state, subtract(0)), state, 'sin cambios devuelve el mismo objeto');
-  assert.deepEqual(scores(play(state, add(0, 2), subtract(0))), [1, 0]);
+test('de a 2 alcanza con un toque', () => {
+  const state = play(fresh(2), [1, 0]);
+  assert.deepEqual(totals(state), [1, 2]);
 });
 
-test('deshacer revierte sumas y restas en orden', () => {
-  const state = play(createInitialState(), add(0, 3), add(1), subtract(0));
-  assert.deepEqual(scores(play(state, undo)), [3, 1]);
-  assert.deepEqual(scores(play(state, undo, undo)), [3, 0]);
-  assert.deepEqual(scores(play(state, undo, undo, undo)), [0, 0]);
-  const empty = play(state, undo, undo, undo);
-  assert.equal(reduce(empty, undo), empty);
+test('tocar a uno que ya tiene puesto lo saca a él y a los que siguen', () => {
+  let state = run(fresh(5), [0, 1, 2, 3].map(player => ({ type: 'rank', player })));
+  state = reduce(state, { type: 'rank', player: 1 });
+  assert.deepEqual(state.ranking, [0]);
 });
 
-test('deshacer el punto ganador descuenta la ganada', () => {
-  const won = play(createInitialState(), { type: 'setTarget', target: 15 }, add(1, 14), add(1));
-  const undone = reduce(won, undo);
-  assert.equal(winner(undone), null);
-  assert.equal(undone.teams[1].score, 14);
-  assert.equal(undone.teams[1].wins, 0);
+test('no se anota una mano incompleta', () => {
+  const state = reduce(fresh(4), { type: 'rank', player: 0 });
+  assert.equal(reduce(state, { type: 'closeRound' }), state);
 });
 
-test('reduce no modifica el estado que recibe', () => {
-  const state = createInitialState();
-  const copy = structuredClone(state);
-  play(state, add(0, 4), subtract(0), undo, { type: 'rename', team: 1, name: 'Otros' });
-  assert.deepEqual(state, copy);
+test('mezcla el último de la mano anterior; en la primera, firstDealer', () => {
+  let state = reduce(fresh(4), { type: 'setFirstDealer', player: 2 });
+  assert.equal(dealer(state), 2);
+  state = play(state, [0, 1, 2, 3]);
+  assert.equal(dealer(state), 3);
+  assert.equal(handNumber(state), 2);
+  // después de la primera mano ya no se elige
+  assert.equal(reduce(state, { type: 'setFirstDealer', player: 0 }), state);
 });
 
-test('el historial tiene un límite', () => {
-  let state = createInitialState();
-  for (let i = 0; i < HISTORY_LIMIT; i++) state = play(state, add(0), subtract(0));
-  assert.equal(state.history.length, HISTORY_LIMIT);
+test('intercambios: de a 4 o más, último↔primero y anteúltimo↔segundo', () => {
+  assert.deepEqual(exchanges(fresh(4)), []);
+  const state = play(fresh(4), [2, 0, 3, 1]);
+  assert.deepEqual(exchanges(state), [
+    { from: 1, to: 2, card: 1 },
+    { from: 3, to: 0, card: 2 },
+  ]);
 });
 
-test('partida nueva: puntos a cero, conserva las ganadas', () => {
-  const won = play(createInitialState(), { type: 'setTarget', target: 15 }, add(0, 15));
-  const next = reduce(won, { type: 'newGame' });
-  assert.deepEqual(scores(next), [0, 0]);
-  assert.deepEqual(next.history, []);
-  assert.equal(next.teams[0].wins, 1);
-  assert.equal(reduce(next, { type: 'clearWins' }).teams[0].wins, 0);
+test('intercambios: de a 2 y 3, solo último↔primero', () => {
+  assert.deepEqual(exchanges(play(fresh(3), [1, 2, 0])), [{ from: 0, to: 1, card: 1 }]);
+  assert.deepEqual(exchanges(play(fresh(2), [1, 0])), [{ from: 0, to: 1, card: 1 }]);
 });
 
-test('cambiar a cuántos se juega reinicia los puntos', () => {
-  const state = play(createInitialState(), add(0, 3));
-  const next = reduce(state, { type: 'setTarget', target: 15 });
-  assert.equal(next.target, 15);
-  assert.deepEqual(scores(next), [0, 0]);
-  assert.equal(reduce(next, { type: 'setTarget', target: 20 }), next, 'solo 15 o 30');
+test('termina al llegar al límite y suma la ganada', () => {
+  let state = fresh(2); // a 20
+  for (let i = 0; i < 9; i++) state = play(state, [0, 1]);
+  assert.deepEqual(totals(state), [18, 9]);
+  assert.ok(!isOver(state));
+  state = play(state, [0, 1]);
+  assert.deepEqual(winners(state), [0]);
+  assert.equal(state.players[0].wins, 1);
+  // terminada, no se carga nada más
+  assert.equal(reduce(state, { type: 'rank', player: 1 }), state);
 });
 
-test('nombres: se limpian los espacios y vacío vuelve al de siempre', () => {
-  let state = reduce(createInitialState(), { type: 'rename', team: 1, name: '  Los Primos ' });
-  assert.equal(state.teams[1].name, 'Los Primos');
-  state = reduce(state, { type: 'rename', team: 1, name: '   ' });
-  assert.equal(state.teams[1].name, 'Ellos');
+test('deshacer vuelve a abrir la última mano y descuenta la ganada', () => {
+  let state = fresh(2);
+  for (let i = 0; i < 10; i++) state = play(state, [0, 1]);
+  assert.equal(state.players[0].wins, 1);
+  state = reduce(state, { type: 'undo' });
+  assert.ok(!isOver(state));
+  assert.equal(state.players[0].wins, 0);
+  assert.deepEqual(state.ranking, [0]); // la mano, cargada como estaba
+  state = reduce(state, { type: 'undo' });
+  assert.deepEqual(state.ranking, []);
+  assert.equal(state.rounds.length, 9);
 });
 
-test('la mano pasa de un equipo al otro', () => {
-  const state = createInitialState();
-  assert.equal(state.mano, 0);
-  assert.equal(reduce(state, { type: 'passMano' }).mano, 1);
-  assert.equal(play(state, { type: 'passMano' }, { type: 'passMano' }).mano, 0);
+// De a 3 a 10: 3-2-1, 5-5-2, 8-7-3 y 10-10-4, empatados arriba.
+const tied = (tiebreak = true) => [[0, 1, 2], [1, 0, 2], [0, 1, 2], [1, 0, 2]].reduce(play, reduce(
+  reduce(fresh(3), { type: 'setTarget', target: 10 }),
+  { type: 'setOption', option: 'tiebreak', value: tiebreak },
+));
+
+test('empate arriba con desempate: se sigue jugando', () => {
+  let state = tied();
+  assert.deepEqual(totals(state), [10, 10, 4]);
+  assert.deepEqual(winners(state), []);
+  assert.ok(isTiebreak(state));
+  assert.match(startingNotice(state).title, /Desempate/);
+  state = play(state, [1, 0, 2]);
+  assert.deepEqual(winners(state), [1]);
+  assert.deepEqual(state.players.map(p => p.wins), [0, 1, 0]);
 });
 
-test('la mano no cambia al anotar ni con partida nueva', () => {
-  const state = reduce(createInitialState(), { type: 'passMano' });
-  assert.equal(play(state, add(0, 3), undo, { type: 'newGame' }).mano, 1);
+test('empate arriba sin desempate: ganan los dos', () => {
+  let state = tied(false);
+  assert.deepEqual(winners(state), [0, 1]);
+  assert.deepEqual(state.players.map(p => p.wins), [1, 1, 0]);
+  // prender el desempate después reabre la partida y devuelve las ganadas
+  state = reduce(state, { type: 'setOption', option: 'tiebreak', value: true });
+  assert.deepEqual(winners(state), []);
+  assert.deepEqual(state.players.map(p => p.wins), [0, 0, 0]);
 });
 
-test('opciones', () => {
-  const state = reduce(createInitialState(), { type: 'setOption', option: 'vibrate', value: false });
-  assert.equal(state.options.vibrate, false);
-  assert.equal(state.options.showNumbers, true);
+test('corregir una mano vieja recalcula todo', () => {
+  let state = play(play(fresh(3), [0, 1, 2]), [2, 1, 0]);
+  assert.deepEqual(totals(state), [4, 4, 4]);
+  state = reduce(state, { type: 'editRound', index: 0, order: [1, 0, 2] });
+  assert.deepEqual(runningTotals(state), [[2, 3, 1], [3, 5, 4]]);
+  assert.deepEqual(places(state), [2, 0, 1]);
+  // órdenes inválidos no hacen nada
+  assert.equal(reduce(state, { type: 'editRound', index: 0, order: [1, 1, 2] }), state);
+  assert.equal(reduce(state, { type: 'editRound', index: 5, order: [0, 1, 2] }), state);
 });
 
-test('malas y buenas', () => {
-  let state = createInitialState();
-  assert.equal(standing(state, 0), 'En malas, faltan 30');
-  state = play(state, add(0, 4), add(0, 4), add(0, 4), add(0, 4), add(0, 1));
-  assert.equal(standing(state, 0), 'En buenas, faltan 13');
-  state = play(createInitialState(), { type: 'setTarget', target: 15 }, add(0, 4));
-  assert.equal(standing(state, 0), 'Faltan 11');
-  state = play(state, add(0, 11));
-  assert.equal(standing(state, 0), 'Ganó');
+test('el límite: a mano deja de ser automático; null lo vuelve a jugadores × 10', () => {
+  let state = reduce(fresh(4), { type: 'setTarget', target: 33 });
+  assert.equal(state.target, 35);
+  assert.equal(state.targetAuto, false);
+  state = reduce(state, { type: 'setPlayers', names: ['A', 'B', 'C'] });
+  assert.equal(state.target, 35); // no lo toca
+  state = reduce(state, { type: 'setTarget', target: null });
+  assert.equal(state.target, 30);
+  state = reduce(state, { type: 'setPlayers', names: ['A', 'B', 'C', 'D', 'E'] });
+  assert.equal(state.target, 50);
 });
 
-test('una acción desconocida es un error', () => {
-  assert.throws(() => reduce(createInitialState(), { type: 'nope' }), /desconocida/);
+test('cambiar la cantidad de jugadores arranca de nuevo; renombrar no', () => {
+  let state = play(fresh(4), [0, 1, 2, 3]);
+  const renamed = reduce(state, { type: 'setPlayers', names: ['Ana', 'Beto', 'Caro', 'Dalma'] });
+  assert.equal(renamed.rounds.length, 1);
+  assert.equal(renamed.players[3].name, 'Dalma');
+  state = reduce(state, { type: 'setPlayers', names: ['Ana', 'Beto', 'Caro'] });
+  assert.equal(state.rounds.length, 0);
+  assert.equal(reduce(state, { type: 'setPlayers', names: ['Solo'] }), state);
 });
 
-test('sumar 0 puntos no cambia nada', () => {
-  const state = createInitialState();
-  assert.equal(reduce(state, add(0, 0)), state);
+test('cambiar de lugar: cada uno se lleva sus puntos', () => {
+  let state = play(fresh(3), [0, 1, 2]);
+  state = reduce(state, { type: 'swapPlayers', a: 0, b: 2 });
+  assert.deepEqual(state.players.map(p => p.name), ['Caro', 'Beto', 'Ana']);
+  assert.deepEqual(totals(state), [1, 2, 3]);
+  assert.equal(dealer(state), 0); // Caro fue última y sigue mezclando
 });
 
-test('gana el que llega, sea cual sea el equipo', () => {
-  const state = play(createInitialState(), { type: 'setTarget', target: 15 }, add(1, 4), add(1, 4), add(1, 4), add(1, 4));
-  assert.equal(winner(state), 1);
-  assert.deepEqual(scores(state), [0, 15]);
-  assert.deepEqual(state.teams.map(team => team.wins), [0, 1]);
+test('otra partida: mezcla primero el último de la que terminó', () => {
+  let state = play(fresh(3), [0, 2, 1]);
+  state = reduce(state, { type: 'newGame' });
+  assert.deepEqual(state.rounds, []);
+  assert.equal(state.firstDealer, 1);
 });
 
-test('deshacer una resta vuelve a poner el punto', () => {
-  const state = play(createInitialState(), add(0, 3), subtract(0), subtract(0), undo);
-  assert.deepEqual(scores(state), [2, 0]);
+test('nombres vacíos vuelven al de por defecto y se recortan', () => {
+  let state = reduce(fresh(4), { type: 'renamePlayer', player: 1, name: '   ' });
+  assert.equal(state.players[1].name, 'Beto');
+  state = reduce(state, { type: 'renamePlayer', player: 1, name: 'Un nombre larguísimo' });
+  assert.equal(state.players[1].name.length, 12);
 });
 
-test('borrar las ganadas no toca los puntos', () => {
-  const won = play(createInitialState(), { type: 'setTarget', target: 15 }, add(0, 15), { type: 'newGame' }, add(1, 3));
-  const next = reduce(won, { type: 'clearWins' });
-  assert.deepEqual(scores(next), [0, 3]);
-  assert.deepEqual(next.teams.map(team => team.wins), [0, 0]);
+test('anotar sola: arranca al completar, para al sacar un puesto', () => {
+  let state = fresh(3);
+  const step = action => {
+    const before = state;
+    state = reduce(state, action);
+    return autoCloseAfter(action, before, state);
+  };
+  assert.equal(step({ type: 'rank', player: 0 }), 'stop');
+  assert.equal(step({ type: 'rank', player: 1 }), 'start');
+  assert.equal(step({ type: 'rank', player: 1 }), 'stop');
+  assert.equal(step({ type: 'setOption', option: 'vibrate', value: false }), null);
+  state = reduce(state, { type: 'setOption', option: 'autoClose', value: false });
+  assert.equal(step({ type: 'rank', player: 1 }), 'stop');
 });
 
-test('cargar una partida ya ganada la deja ganada', () => {
-  const game = { target: 15, teams: [{ name: 'A', score: 15, wins: 1 }, { name: 'B', score: 9, wins: 0 }] };
-  const state = reduce(createInitialState(), { type: 'loadGame', game });
-  assert.equal(winner(state), 0);
-  assert.equal(reduce(state, add(1)), state, 'no se puede seguir sumando');
-});
-
-test('de a cuántos: 2, 4, 6 u 8, y cambiarlo no toca la partida', () => {
-  const state = play(createInitialState(), add(0, 3), add(1, 2));
-  assert.equal(state.playerCount, 4);
-  const next = reduce(state, { type: 'setPlayerCount', count: 8 });
-  assert.equal(next.playerCount, 8);
-  assert.deepEqual(scores(next), [3, 2]);
-  assert.deepEqual(next.history, state.history, 'se puede seguir deshaciendo');
-  assert.equal(reduce(next, { type: 'setPlayerCount', count: 8 }), next, 'mismo valor: sin cambios');
-  assert.equal(reduce(next, { type: 'setPlayerCount', count: 5 }), next, 'solo 2, 4, 6 u 8');
-});
-
-test('de a cuántos, en palabras', () => {
-  assert.equal(playerCountLabel(2), 'Uno contra uno');
-  assert.equal(playerCountLabel(4), 'Dos contra dos');
-  assert.equal(playerCountLabel(6), 'Tres contra tres');
-  assert.equal(playerCountLabel(8), 'Cuatro contra cuatro');
+test('avisos de la mano', () => {
+  let state = run(fresh(4), [2, 0, 3].map(player => ({ type: 'rank', player })));
+  const after = reduce(state, { type: 'closeRound' });
+  const { coming, done } = closeNotice(state, after);
+  assert.equal(coming.title, 'Anotando la mano 1…');
+  assert.equal(coming.detail, 'Caro +4 · Ana +3 · Dani +2 · Beto +1');
+  assert.equal(done.title, 'Mano 2 · Mezcla Beto');
+  assert.equal(done.detail, 'Beto → Caro: su mejor carta · Dani → Ana: su segunda mejor');
+  assert.equal(startingNotice(fresh(4)).detail, '8 cartas a cada uno');
 });

@@ -3,61 +3,59 @@
 // La partida viaja en el hash de la URL (lo que va después de #), así nunca llega al
 // servidor y el link sigue funcionando en GitHub Pages:
 //
-//   https://…/truco/#a=30&de=4&equipo1=Primos&puntos1=12&ganadas1=1&equipo2=Tíos&puntos2=7&ganadas2=0
-//                     &jugador1=Juan&jugador2=Pedro&jugador3=Ana&jugador4=Sofi&mano=2
+//   https://…/queso-suizo/#a=40&j1=Ana&g1=2&j2=Beto&g2=0&j3=Caro&g3=1&j4=Dani&g4=0&mezcla=1&manos=0123.3102
 //
-// Se comparten los nombres, los puntos, las ganadas, a cuántos puntos, de a cuántos
-// jugadores y la mesa (jugadores en orden y qué lugar es mano, desde 1). El historial y
-// las opciones no.
+// Se comparten los jugadores (nombre y ganadas, en orden de la mesa), el límite (`a`; sin
+// él, el automático), quién mezcló la primera mano (desde 1) y cada mano anotada: los
+// jugadores del primero al último, desde 0, una mano por grupo separado por puntos. La
+// mano que se está cargando y las opciones no.
 
-import { TARGETS, PLAYER_COUNTS, cleanName } from './game.js';
-import { cleanPlayerName } from './table.js';
+import { MIN_PLAYERS, MAX_PLAYERS, MAX_ROUNDS, MIN_TARGET, MAX_TARGET, cleanName, defaultTarget } from './game.js';
+import { isPermutationPart } from './storage.js';
 
 const MAX_WINS = 999;
 
 export function gameToHash(state) {
-  const params = new URLSearchParams({ a: state.target, de: state.playerCount });
-  state.teams.forEach((team, i) => {
-    params.set(`equipo${i + 1}`, team.name);
-    params.set(`puntos${i + 1}`, team.score);
-    params.set(`ganadas${i + 1}`, team.wins);
+  const params = new URLSearchParams();
+  if (!state.targetAuto) params.set('a', state.target);
+  state.players.forEach((player, i) => {
+    params.set(`j${i + 1}`, player.name);
+    params.set(`g${i + 1}`, player.wins);
   });
-  state.players.slice(0, state.playerCount).forEach((name, seat) => {
-    params.set(`jugador${seat + 1}`, name);
-  });
-  params.set('mano', state.manoSeat + 1);
+  params.set('mezcla', state.firstDealer + 1);
+  if (state.rounds.length) params.set('manos', state.rounds.map(order => order.join('')).join('.'));
   return `#${params}`;
 }
 
-// Devuelve { target, playerCount, teams: [{ name, score, wins }], players, manoSeat }, o
-// null si el hash no trae una partida válida (por ejemplo, un link común sin #).
-// `playerCount` falta en links viejos o si viene mal, y entonces se conserva el de quien lo
-// abre. La mesa (players y manoSeat) viene solo si el link trae todos los jugadores y un
-// lugar válido como mano.
+// Devuelve { players, target, targetAuto, rounds, firstDealer }, o null si el hash no trae
+// una partida válida (por ejemplo, un link común sin #).
 export function gameFromHash(hash) {
-  const params = new URLSearchParams(hash.replace(/^#/, ''));
-  const target = Number(params.get('a'));
-  if (!TARGETS.includes(target)) return null;
+  const params = new URLSearchParams(String(hash ?? '').replace(/^#/, ''));
+  const players = [];
+  for (let i = 1; i <= MAX_PLAYERS && params.has(`j${i}`); i++) {
+    const wins = wholeNumber(params.get(`g${i}`) ?? '0', MAX_WINS);
+    if (wins === null) return null;
+    players.push({ name: cleanName(params.get(`j${i}`), i - 1), wins });
+  }
+  const count = players.length;
+  if (count < MIN_PLAYERS) return null;
 
-  const teams = [0, 1].map(i => ({
-    name: cleanName(params.get(`equipo${i + 1}`) ?? '', i),
-    score: wholeNumber(params.get(`puntos${i + 1}`), target),
-    wins: wholeNumber(params.get(`ganadas${i + 1}`) ?? '0', MAX_WINS),
-  }));
-  if (teams.some(team => team.score === null || team.wins === null)) return null;
+  let target = defaultTarget(count);
+  const targetAuto = !params.has('a');
+  if (!targetAuto) {
+    target = wholeNumber(params.get('a'), MAX_TARGET);
+    if (target === null || target < MIN_TARGET) return null;
+  }
 
-  const playerCount = Number(params.get('de'));
-  if (!PLAYER_COUNTS.includes(playerCount)) return { target, teams };
-  return { target, playerCount, teams, ...tableFromParams(params, playerCount) };
-}
+  const dealer = wholeNumber(params.get('mezcla') ?? '1', count);
+  if (dealer === null || dealer === 0) return null;
 
-// La mesa del link, o nada si falta algún jugador (links viejos) o la mano no es un lugar.
-function tableFromParams(params, playerCount) {
-  const names = Array.from({ length: playerCount }, (_, seat) => params.get(`jugador${seat + 1}`));
-  if (names.some(name => name === null)) return {};
-  const manoSeat = wholeNumber(params.get('mano'), playerCount);
-  if (manoSeat === null || manoSeat === 0) return {};
-  return { players: names.map(cleanPlayerName), manoSeat: manoSeat - 1 };
+  const text = params.get('manos') ?? '';
+  const rounds = text === '' ? [] : text.split('.').map(group => [...group].map(Number));
+  const validRound = order => order.length === count && isPermutationPart(order, count);
+  if (rounds.length > MAX_ROUNDS || !rounds.every(validRound)) return null;
+
+  return { players, target, targetAuto, rounds, firstDealer: dealer - 1 };
 }
 
 // "12" → 12. Devuelve null si no es un entero entre 0 y max.

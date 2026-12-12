@@ -1,238 +1,418 @@
-// Reglas del anotador de truco: el estado, el puntaje y reduce().
+// Reglas del anotador de Queso Suizo: el estado, el puntaje y reduce().
 //
 // Todo el estado de la partida vive en un objeto plano. La única forma de cambiarlo es
 // `reduce(state, action)`, que devuelve un estado NUEVO (o el mismo objeto si la acción
-// no cambia nada). No toca el DOM, así que se testea directo con Node. Lo de las manos
-// y el Pica Pica está en hands.js.
+// no cambia nada). No toca el DOM, así que se testea directo con Node.
+//
+// El juego en sí no importa: al terminar cada mano los jugadores quedan ordenados del
+// primero al último. El primero suma tantos puntos como jugadores haya, el segundo uno
+// menos, y así hasta el último, que suma 1. La partida termina cuando alguien llega al
+// límite (por defecto, jugadores × 10).
+//
+// Lo único que se guarda de cada mano es ese orden (`rounds`): los puntos, los totales,
+// quién mezcla y quién le da cartas a quién salen de ahí. Así corregir una mano vieja
+// recalcula todo solo.
+//
+// Para la mano que viene:
+// - mezcla el último de la mano anterior (en la primera, `firstDealer`);
+// - el último le da su mejor carta al primero, y el primero le devuelve la que quiera;
+// - de a 4 o más, el anteúltimo le da su segunda mejor carta al segundo, y el segundo le
+//   devuelve la que quiera.
 //
 // Acciones:
-//   { type: 'add', team, points }        sumar puntos
-//   { type: 'subtract', team }           restar un punto
-//   { type: 'undo' }                     deshacer el último cambio de puntos
-//   { type: 'newGame' }                  puntos a cero (conserva las ganadas)
-//   { type: 'clearWins' }                ganadas a cero
-//   { type: 'setTarget', target }        jugar a 15 o a 30 (reinicia si había puntos)
-//   { type: 'setPlayerCount', count }    de a cuántos se juega (no toca los puntos)
-//   { type: 'rename', team, name }
+//   { type: 'rank', player }             tocar a un jugador al cargar la mano: el próximo
+//                                        puesto; si ya tenía puesto, se lo saca (y a los
+//                                        que vinieron después)
+//   { type: 'clearRanking' }             empezar de nuevo la carga de la mano
+//   { type: 'closeRound' }               anotar la mano cargada (el pase de la mano)
+//   { type: 'undo' }                     deshacer: el último toque o la última mano anotada
+//   { type: 'editRound', index, order }  corregir una mano ya anotada
+//   { type: 'newGame' }                  otra partida, mismos jugadores (conserva ganadas)
+//   { type: 'clearWins' }
+//   { type: 'setTarget', target }        límite a mano; null vuelve al automático (× 10)
+//   { type: 'setPlayers', names }        de 2 a 5 jugadores, en orden de la mesa
+//   { type: 'renamePlayer', player, name }
+//   { type: 'swapPlayers', a, b }        cambiar dos de lugar (los puntos van con ellos)
+//   { type: 'setFirstDealer', player }   quién mezcla la primera mano
 //   { type: 'setOption', option, value }
-//   { type: 'loadGame', game }           cargar una partida compartida por link (ver share.js)
-//   { type: 'passMano' }                 terminó la mano (o un duelo del Pica Pica)
-//   { type: 'setHand', number, pica, duel }  corregir a mano la mano actual
-//   { type: 'restoreHand', mano, manoSeat, hand }  deshacer un pase de mano
-//   (las tres últimas están en hands.js)
-//   { type: 'renamePlayer', seat, name }  la mesa: nombres, lugares y quién es mano
-//   { type: 'swapSeats', a, b }
-//   { type: 'setManoSeat', seat }
-//   { type: 'setTable', players, manoSeat }
-//   (las de la mesa están en table.js)
+//   { type: 'loadGame', game }           cargar una partida compartida por link (share.js)
 
-import { newHand, passMano, setHand, restoreHand, duelsPerPicaPica } from './hands.js';
-import {
-  defaultPlayers, fitManoSeat, nextMano, renamePlayer, swapSeats, setManoSeat, setTable, teamOfSeat,
-} from './table.js';
-
-export const TARGETS = [15, 30];
-export const PLAYER_COUNTS = [2, 4, 6, 8]; // de a 8 no existe, pero se juega igual
-export const POINTS_PER_GROUP = 5; // cada cuadrado de fósforos vale 5
-export const HISTORY_LIMIT = 300;
-export const DEFAULT_NAMES = ['Nosotros', 'Ellos'];
-export const MAX_NAME_LENGTH = 14;
-export const PALETTES = ['argento', 'pano', 'madera', 'noche'];
+export const MIN_PLAYERS = 2;
+export const MAX_PLAYERS = 5;
+export const CARDS_PER_PLAYER = 8;
+export const TARGET_PER_PLAYER = 10; // el límite convencional: jugadores × 10
+export const TARGET_STEP = 5;
+export const MIN_TARGET = 5;
+export const MAX_TARGET = 300;
+export const MAX_ROUNDS = 200;
+export const MAX_NAME_LENGTH = 12;
+export const DEFAULT_NAMES = ['Ana', 'Beto', 'Caro', 'Dani', 'Eli'];
+export const PALETTES = ['queso', 'argento', 'pano', 'madera', 'noche'];
 
 // Opciones que no son de sí o no: los valores que aceptan (ver storage.js).
 export const OPTION_CHOICES = {
   palette: PALETTES,
   mode: ['auto', 'light', 'dark'], // 'auto' sigue al celular
-  autoManoSeconds: [3, 5, 8, 12],
+  autoCloseSeconds: [3, 5, 8, 12],
 };
 
-export function createInitialState() {
+export function createInitialState(names = DEFAULT_NAMES.slice(0, 4)) {
   return {
-    target: 30,
-    playerCount: 4, // de a cuántos se juega (el Pica Pica es de a 6 u 8)
-    teams: DEFAULT_NAMES.map(name => ({ name, score: 0, wins: 0 })),
-    history: [], // [{ team, delta }], para deshacer
-    mano: 0, // equipo que es mano en esta ronda (el de manoSeat)
-    players: defaultPlayers(), // la mesa, en orden de juego (ver table.js)
-    manoSeat: 0, // lugar de la mesa que es mano
-    hand: newHand([0, 0]), // la mano que se está jugando (ver passMano)
+    players: names.map(name => ({ name, wins: 0 })), // en orden de la mesa
+    target: names.length * TARGET_PER_PLAYER,
+    targetAuto: true,  // el límite sigue a la cantidad de jugadores hasta que lo cambien
+    rounds: [],        // manos anotadas: cada una, los jugadores del primero al último
+    ranking: [],       // la mano que se está cargando: los puestos tocados hasta ahora
+    firstDealer: 0,    // quién mezcla la primera mano
     options: {
-      showNumbers: true,
-      showButtons: true,  // −, +1 y los rápidos; sin botones se usa tocar y mantener
-      quickButtons: true, // +2, +3 y +4 (solo si showButtons)
-      trackHands: true,   // seguir las manos: número, quién es mano y Pica Pica.
-                          // Apagado, la app solo cuenta puntos.
-      showMano: true,     // badges de mano/mazo (si trackHands)
-      autoMano: true,     // pasar la mano sola después de anotar (si trackHands)
-      autoManoSeconds: 5, // cuánto esperar después del último punto para pasarla
-      autoManoNotice: true, // avisar antes del pase, con cancelar, ya y deshacer (si autoMano)
-      picaPica: true,     // de a 6 u 8: alternar manos redondas y de Pica Pica (si trackHands)
+      tiebreak: true,         // empate arriba al llegar al límite: se juega otra mano
+      autoClose: true,        // anotar la mano sola unos segundos después de completarla
+      autoCloseSeconds: 5,
+      autoCloseNotice: true,  // avisar antes y después de anotarla (cancelar, ya, deshacer)
+      showExchanges: true,    // mostrar quién le da cartas a quién
+      showRoundPoints: true,  // en el tablero, los puntos de cada mano además del total
       vibrate: true,
       keepAwake: false,
-      palette: 'argento', // tema de colores (PALETTES)
-      mode: 'auto',       // claro u oscuro: 'light', 'dark' o 'auto' (sigue al celular)
+      palette: 'queso',
+      mode: 'auto',
     },
   };
 }
 
 // ---- Consultas ----
 
-export function winner(state) {
-  const index = state.teams.findIndex(team => team.score >= state.target);
-  return index === -1 ? null : index;
+export function playerCount(state) {
+  return state.players.length;
+}
+
+// Puntos del puesto `place` (desde 0) con `count` jugadores: el primero suma `count`.
+export function pointsFor(place, count) {
+  return count - place;
+}
+
+// Los puntos de cada jugador en una mano anotada (`order`, del primero al último).
+export function roundPoints(order) {
+  const points = new Array(order.length).fill(0);
+  order.forEach((player, place) => { points[player] = pointsFor(place, order.length); });
+  return points;
+}
+
+// El total de cada jugador después de cada mano: [[...después de la 1], [...de la 2], …].
+export function runningTotals(state) {
+  const totals = new Array(playerCount(state)).fill(0);
+  return state.rounds.map(order => {
+    roundPoints(order).forEach((points, player) => { totals[player] += points; });
+    return [...totals];
+  });
+}
+
+export function totals(state) {
+  return runningTotals(state).at(-1) ?? new Array(playerCount(state)).fill(0);
+}
+
+// Puesto de cada jugador en la tabla (desde 0; empatados comparten puesto).
+export function places(state) {
+  const scores = totals(state);
+  return scores.map(score => scores.filter(other => other > score).length);
+}
+
+// Quiénes ganaron: [] si la partida sigue. Termina cuando alguien llega al límite; si
+// arriba hay empate y está el desempate, se sigue jugando hasta que se rompa.
+export function winners(state) {
+  const scores = totals(state);
+  const best = Math.max(...scores);
+  if (best < state.target) return [];
+  const top = scores.flatMap((score, player) => (score === best ? [player] : []));
+  if (top.length > 1 && state.options.tiebreak) return [];
+  return top;
+}
+
+export function isOver(state) {
+  return winners(state).length > 0;
+}
+
+// Llegaron al límite empatados y se juega otra mano para desempatar.
+export function isTiebreak(state) {
+  return !isOver(state) && Math.max(...totals(state)) >= state.target;
 }
 
 export function isFresh(state) {
-  return state.teams.every(team => team.score === 0);
+  return state.rounds.length === 0 && state.ranking.length === 0;
 }
 
-// A 30 se juega en "malas" (0 a 15) y "buenas" (15 a 30).
-export function hasBuenas(target) {
-  return target === 30;
+// Número de la mano que se está jugando.
+export function handNumber(state) {
+  return state.rounds.length + 1;
 }
 
-export function groupCount(target) {
-  return target / POINTS_PER_GROUP;
+// Quién mezcla la mano que se está jugando: el último de la anterior.
+export function dealer(state) {
+  return state.rounds.at(-1)?.at(-1) ?? state.firstDealer;
 }
 
-// "En malas, faltan 12" · "Faltan 5" · "Ganó"
-export function standing(state, team) {
-  const { target } = state;
-  const { score } = state.teams[team];
-  const left = target - score;
-  if (left <= 0) return 'Ganó';
-  if (!hasBuenas(target)) return `Faltan ${left}`;
-  return score < target / 2 ? `En malas, faltan ${left}` : `En buenas, faltan ${left}`;
+// Los intercambios de cartas de la mano que se está jugando, según cómo terminó la
+// anterior: [{ from, to, card }], donde `from` le da a `to` su carta número `card` (1, la
+// mejor; 2, la segunda mejor) y `to` le devuelve la que quiera. En la primera mano, nada.
+export function exchanges(state) {
+  const previous = state.rounds.at(-1);
+  if (!previous) return [];
+  const count = previous.length;
+  const list = [{ from: previous[count - 1], to: previous[0], card: 1 }];
+  if (count >= 4) list.push({ from: previous[count - 2], to: previous[1], card: 2 });
+  return list;
 }
 
-// Nombre sin espacios de más; vacío vuelve al nombre por defecto del equipo.
-export function cleanName(name, team) {
-  return name.trim().slice(0, MAX_NAME_LENGTH) || DEFAULT_NAMES[team];
+// El orden completo de la mano que se está cargando: con todos menos uno tocados, el que
+// falta es el último. Si todavía faltan más, null.
+export function fullRanking(state) {
+  const { ranking } = state;
+  const count = playerCount(state);
+  if (ranking.length < count - 1) return null;
+  const last = state.players.findIndex((_, player) => !ranking.includes(player));
+  return last === -1 ? [...ranking] : [...ranking, last];
+}
+
+export function rankingComplete(state) {
+  return fullRanking(state) !== null;
+}
+
+// El límite convencional para `count` jugadores.
+export function defaultTarget(count) {
+  return count * TARGET_PER_PLAYER;
+}
+
+// Nombre sin espacios de más; vacío vuelve al nombre por defecto de ese lugar.
+export function cleanName(name, player) {
+  return String(name ?? '').trim().slice(0, MAX_NAME_LENGTH) || DEFAULT_NAMES[player];
 }
 
 // ---- Reducer ----
 
 export function reduce(state, action) {
   switch (action.type) {
-    case 'add': return addPoints(state, action.team, action.points);
-    case 'subtract': return subtractPoint(state, action.team);
+    case 'rank': return rank(state, action.player);
+    case 'clearRanking': return state.ranking.length ? { ...state, ranking: [] } : state;
+    case 'closeRound': return closeRound(state);
     case 'undo': return undo(state);
+    case 'editRound': return editRound(state, action.index, action.order);
     case 'newGame': return newGame(state);
-    case 'clearWins': return updateTeams(state, () => ({ wins: 0 }));
+    case 'clearWins': return { ...state, players: state.players.map(p => ({ ...p, wins: 0 })) };
     case 'setTarget': return setTarget(state, action.target);
-    case 'setPlayerCount': return setPlayerCount(state, action.count);
-    case 'rename': return rename(state, action.team, action.name);
-    case 'setOption': return { ...state, options: { ...state.options, [action.option]: action.value } };
+    case 'setPlayers': return setPlayers(state, action.names);
+    case 'renamePlayer': return renamePlayer(state, action.player, action.name);
+    case 'swapPlayers': return swapPlayers(state, action.a, action.b);
+    case 'setFirstDealer': return setFirstDealer(state, action.player);
+    case 'setOption': return withGame(state, { options: { ...state.options, [action.option]: action.value } });
     case 'loadGame': return loadGame(state, action.game);
-    case 'passMano': return passMano(state);
-    case 'setHand': return setHand(state, action);
-    case 'restoreHand': return restoreHand(state, action);
-    case 'renamePlayer': return renamePlayer(state, action);
-    case 'swapSeats': return swapSeats(state, action);
-    case 'setManoSeat': return setManoSeat(state, action);
-    case 'setTable': return setTable(state, action);
     default: throw new Error(`Acción desconocida: ${action.type}`);
   }
 }
 
-// Devuelve un estado con los equipos actualizados. `change(team, index)` devuelve los
-// campos que cambian (o nada para dejar el equipo igual).
-function updateTeams(state, change) {
-  const teams = state.teams.map((team, index) => ({ ...team, ...change(team, index) }));
-  return { ...state, teams };
+const isPlayer = (state, player) => Number.isInteger(player) && player >= 0 && player < playerCount(state);
+
+// Devuelve el estado con `changes` aplicados y las ganadas al día: si cambió quién ganó
+// (se anotó la última mano, se deshizo, se corrigió una mano o el límite), se le descuenta
+// la ganada a quien la tenía y se le suma a quien gana ahora. Todo cambio en las manos,
+// el límite o el desempate pasa por acá.
+function withGame(state, changes) {
+  const next = { ...state, ...changes };
+  const before = new Set(winners(state));
+  const after = new Set(winners(next));
+  const same = before.size === after.size && [...before].every(player => after.has(player));
+  if (same) return next;
+  const players = next.players.map((player, index) => {
+    const delta = (after.has(index) ? 1 : 0) - (before.has(index) ? 1 : 0);
+    return delta ? { ...player, wins: Math.max(0, player.wins + delta) } : player;
+  });
+  return { ...next, players };
 }
 
-function updateTeam(state, teamIndex, change) {
-  return updateTeams(state, (team, index) => (index === teamIndex ? change(team) : {}));
+function rank(state, player) {
+  if (!isPlayer(state, player) || isOver(state)) return state;
+  const place = state.ranking.indexOf(player);
+  if (place !== -1) return { ...state, ranking: state.ranking.slice(0, place) };
+  if (rankingComplete(state)) return state; // el que falta ya es el último
+  return { ...state, ranking: [...state.ranking, player] };
 }
 
-function addPoints(state, team, points) {
-  if (winner(state) !== null) return state;
-  const delta = Math.min(points, state.target - state.teams[team].score); // no pasarse
-  if (delta <= 0) return state;
-
-  let next = updateTeam(state, team, t => ({ score: t.score + delta }));
-  next = pushHistory(next, { team, delta });
-  if (winner(next) !== null) next = updateTeam(next, team, t => ({ wins: t.wins + 1 }));
-  return next;
+function closeRound(state) {
+  const order = fullRanking(state);
+  if (!order || isOver(state) || state.rounds.length >= MAX_ROUNDS) return state;
+  return withGame(state, { rounds: [...state.rounds, order], ranking: [] });
 }
 
-function subtractPoint(state, team) {
-  if (winner(state) !== null || state.teams[team].score === 0) return state;
-  const next = updateTeam(state, team, t => ({ score: t.score - 1 }));
-  return pushHistory(next, { team, delta: -1 });
-}
-
+// Deshacer va para atrás de a un paso: primero los toques de la mano que se está
+// cargando; si no hay, vuelve a abrir la última mano anotada, cargada como estaba (con
+// todos menos el último tocados, así otro deshacer saca un puesto).
 function undo(state) {
-  const last = state.history.at(-1);
+  if (state.ranking.length) return { ...state, ranking: state.ranking.slice(0, -1) };
+  const last = state.rounds.at(-1);
   if (!last) return state;
-
-  let next = updateTeam(state, last.team, t => ({ score: t.score - last.delta }));
-  next = { ...next, history: state.history.slice(0, -1) };
-
-  // Si lo que se deshace es el punto que ganó la partida, se descuenta la ganada.
-  const previousWinner = winner(state);
-  if (previousWinner !== null && winner(next) === null) {
-    next = updateTeam(next, previousWinner, t => ({ wins: Math.max(0, t.wins - 1) }));
-  }
-  return next;
+  return withGame(state, { rounds: state.rounds.slice(0, -1), ranking: last.slice(0, -1) });
 }
 
-function pushHistory(state, entry) {
-  return { ...state, history: [...state.history, entry].slice(-HISTORY_LIMIT) };
+function isOrder(state, order) {
+  const count = playerCount(state);
+  return Array.isArray(order) && order.length === count
+    && new Set(order).size === count && order.every(player => isPlayer(state, player));
 }
 
-// La mano sigue rotando: arranca el siguiente al que era mano (salvo que no se haya jugado
-// nada, por ejemplo al cambiar a cuántos puntos antes de empezar).
+function editRound(state, index, order) {
+  if (!Number.isInteger(index) || !state.rounds[index] || !isOrder(state, order)) return state;
+  if (order.every((player, place) => state.rounds[index][place] === player)) return state;
+  const rounds = state.rounds.map((round, i) => (i === index ? [...order] : round));
+  return withGame(state, { rounds });
+}
+
+// Otra partida con los mismos jugadores. Mezcla primero el último de la partida que
+// terminó (salvo que no se haya jugado nada).
 function newGame(state) {
-  const mano = isFresh(state) ? {} : nextMano(state);
-  return { ...updateTeams(state, () => ({ score: 0 })), history: [], hand: newHand([0, 0]), ...mano };
+  if (isFresh(state)) return state;
+  return { ...state, rounds: [], ranking: [], firstDealer: dealer(state) };
+}
+
+function clampTarget(target) {
+  const rounded = Math.round(target / TARGET_STEP) * TARGET_STEP;
+  return Math.min(MAX_TARGET, Math.max(MIN_TARGET, rounded));
 }
 
 function setTarget(state, target) {
-  if (!TARGETS.includes(target) || target === state.target) return state;
-  return { ...newGame(state), target };
+  if (target === null) {
+    const auto = defaultTarget(playerCount(state));
+    if (state.targetAuto && state.target === auto) return state;
+    return withGame(state, { target: auto, targetAuto: true });
+  }
+  if (!Number.isFinite(target)) return state;
+  const clean = clampTarget(target);
+  if (clean === state.target && !state.targetAuto) return state;
+  return withGame(state, { target: clean, targetAuto: false });
 }
 
-// Si cambia en medio de un Pica Pica, el duelo actual se ajusta a los que hay ahora
-// (de a 6 son 3 duelos, de a 8 son 2).
-function setPlayerCount(state, count) {
-  if (!PLAYER_COUNTS.includes(count) || count === state.playerCount) return state;
-  const lastDuel = duelsPerPicaPica(count) - 1;
-  const hand = state.hand.duels > lastDuel ? { ...state.hand, duels: lastDuel } : state.hand;
-  return { ...state, playerCount: count, hand, manoSeat: fitManoSeat(state.manoSeat, count) };
-}
-
-// "Dos contra dos"
-export function playerCountLabel(count) {
-  const perTeam = ['Uno', 'Dos', 'Tres', 'Cuatro'][count / 2 - 1];
-  return `${perTeam} contra ${perTeam.toLowerCase()}`;
-}
-
-function rename(state, team, name) {
-  const clean = cleanName(name, team);
-  if (clean === state.teams[team].name) return state;
-  return updateTeam(state, team, () => ({ name: clean }));
-}
-
-// `game` ya viene validado por share.js: { target, playerCount?, teams: [{ name, score, wins }],
-// players?, manoSeat? }. Las opciones se conservan; el historial arranca de cero. Links
-// viejos no traen playerCount ni la mesa.
-function loadGame(state, game) {
-  const playerCount = game.playerCount ?? state.playerCount;
-  const players = game.players
-    ? state.players.map((old, seat) => game.players[seat] ?? old)
-    : state.players;
-  const manoSeat = game.manoSeat ?? fitManoSeat(state.manoSeat, playerCount);
+// Cambiar los jugadores. Los que quedan en el mismo lugar conservan sus ganadas. Si cambia
+// la cantidad, cambian los puntos de cada puesto: la partida arranca de nuevo (y el
+// límite automático se ajusta).
+function setPlayers(state, names) {
+  if (!Array.isArray(names) || names.length < MIN_PLAYERS || names.length > MAX_PLAYERS) return state;
+  const players = names.map((name, index) => ({
+    name: cleanName(name, index),
+    wins: state.players[index]?.wins ?? 0,
+  }));
+  const sameCount = players.length === playerCount(state);
+  if (sameCount && players.every((player, i) => player.name === state.players[i].name)) return state;
+  if (sameCount) return { ...state, players };
   return {
     ...state,
-    target: game.target,
-    playerCount,
-    teams: game.teams.map(team => ({ ...team })),
-    history: [],
-    hand: newHand(game.teams.map(team => team.score)),
     players,
-    manoSeat,
-    mano: teamOfSeat(manoSeat),
+    rounds: [],
+    ranking: [],
+    firstDealer: Math.min(state.firstDealer, players.length - 1),
+    target: state.targetAuto ? defaultTarget(players.length) : state.target,
   };
+}
+
+function renamePlayer(state, player, name) {
+  if (!isPlayer(state, player)) return state;
+  const clean = cleanName(name, player);
+  if (clean === state.players[player].name) return state;
+  const players = state.players.map((p, i) => (i === player ? { ...p, name: clean } : p));
+  return { ...state, players };
+}
+
+// Dos jugadores cambian de lugar en la mesa. Cada uno se lleva su nombre, sus ganadas y
+// sus puestos en las manos anotadas: los puntos no cambian de dueño.
+function swapPlayers(state, a, b) {
+  if (!isPlayer(state, a) || !isPlayer(state, b) || a === b) return state;
+  const swap = player => (player === a ? b : player === b ? a : player);
+  const players = state.players.map((_, i) => state.players[swap(i)]);
+  return {
+    ...state,
+    players,
+    rounds: state.rounds.map(order => order.map(swap)),
+    ranking: state.ranking.map(swap),
+    firstDealer: swap(state.firstDealer),
+  };
+}
+
+// Solo cambia algo antes de anotar la primera mano: después, mezcla el último.
+function setFirstDealer(state, player) {
+  if (!isPlayer(state, player) || state.rounds.length || player === state.firstDealer) return state;
+  return { ...state, firstDealer: player };
+}
+
+// `game` ya viene validado por share.js: { players: [{ name, wins }], target, targetAuto,
+// rounds, firstDealer }. Las opciones se conservan; la mano en carga arranca de cero.
+function loadGame(state, game) {
+  return {
+    ...state,
+    players: game.players.map(player => ({ ...player })),
+    target: game.target,
+    targetAuto: game.targetAuto,
+    rounds: game.rounds.map(order => [...order]),
+    ranking: [],
+    firstDealer: game.firstDealer,
+  };
+}
+
+// ---- Anotar la mano sola ----
+//
+// Cuando se completa la carga de la mano (todos menos uno tocados), unos segundos después
+// se anota sola, con un aviso para adelantarla o cancelarla. El timer vive en main.js;
+// esto dice qué hacer después de cada acción: 'start' (arrancar o reiniciar la espera),
+// 'stop' (cancelarla) o null (dejarla como está).
+export function autoCloseAfter(action, before, after) {
+  if (!after.options.autoClose) return 'stop';
+  if (action.type === 'rank') return rankingComplete(after) ? 'start' : 'stop';
+  if (after.ranking !== before.ranking || after.rounds !== before.rounds) return 'stop';
+  if (after.players.length !== before.players.length) return 'stop';
+  return null;
+}
+
+// Cuándo aparece el aviso: a mitad de la espera, y a lo sumo NOTICE_MAX_MS después del
+// último toque.
+export const NOTICE_MAX_MS = 3000;
+
+export function noticeDelay(waitMs) {
+  return Math.min(waitMs / 2, NOTICE_MAX_MS);
+}
+
+// Primer nombre corto, para los avisos y el chip.
+export function shortName(state, player) {
+  return state.players[player].name;
+}
+
+// "Ana +4 · Beto +3 · Caro +2 · Dani +1"
+export function rankingSummary(state, order) {
+  const count = playerCount(state);
+  return order.map((player, place) => `${shortName(state, player)} +${pointsFor(place, count)}`).join(' · ');
+}
+
+// "Dani → Ana: su mejor carta"
+export function exchangeText(state, { from, to, card }) {
+  const which = card === 1 ? 'su mejor carta' : 'su segunda mejor';
+  return `${shortName(state, from)} → ${shortName(state, to)}: ${which}`;
+}
+
+// Qué dicen los avisos de anotar la mano (`before` → `after`), en dos líneas cada uno:
+// { coming: { title, detail }, done: { title, detail } }. `coming`, durante la espera:
+// qué mano termina y cuántos suma cada uno. `done`, después: la mano que viene, quién
+// mezcla y los intercambios (o quién ganó).
+export function closeNotice(before, after) {
+  const order = fullRanking(before) ?? [];
+  const coming = { title: `Anotando la mano ${handNumber(before)}…`, detail: rankingSummary(before, order) };
+  return { coming, done: startingNotice(after) };
+}
+
+export function startingNotice(state) {
+  const won = winners(state);
+  if (won.length) {
+    const names = won.map(player => shortName(state, player)).join(' y ');
+    return { title: won.length > 1 ? `¡Ganaron ${names}!` : `¡Ganó ${names}!`, detail: 'Se terminó la partida' };
+  }
+  let title = `Mano ${handNumber(state)} · Mezcla ${shortName(state, dealer(state))}`;
+  if (isTiebreak(state)) title += ' · Desempate';
+  const swaps = state.options.showExchanges ? exchanges(state) : [];
+  const detail = swaps.length
+    ? swaps.map(swap => exchangeText(state, swap)).join(' · ')
+    : `${CARDS_PER_PLAYER} cartas a cada uno`;
+  return { title, detail };
 }

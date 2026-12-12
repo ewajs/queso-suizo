@@ -3,15 +3,19 @@
 // Todavía no migramos versiones viejas: si lo guardado es de otra versión o tiene algo
 // inválido, se descarta y se arranca de cero. Si cambia la forma del estado, subí VERSION.
 //
-// Las opciones y la mesa son la excepción: se completan si faltan y se descartan si no
-// sirven, así agregarlas no borró la partida de nadie.
+// Las opciones son la excepción: se completan si faltan y se descartan si no sirven, así
+// agregar una no le borra la partida a nadie.
+//
+// La clave es propia de esta app: el truco vive en el mismo dominio (y el mismo
+// localStorage), así que no hay que pisarse.
 
-import { createInitialState, TARGETS, PLAYER_COUNTS, HISTORY_LIMIT, OPTION_CHOICES } from './game.js';
-import { duelsPerPicaPica } from './hands.js';
-import { cleanPlayerName, teamOfSeat } from './table.js';
+import {
+  createInitialState, OPTION_CHOICES, MIN_PLAYERS, MAX_PLAYERS, MAX_ROUNDS, MAX_NAME_LENGTH,
+  MIN_TARGET, MAX_TARGET,
+} from './game.js';
 
-export const STORAGE_KEY = 'truco-anotador-v1';
-const VERSION = 3;
+export const STORAGE_KEY = 'queso-suizo-v1';
+const VERSION = 1;
 
 export function load(storage = globalThis.localStorage) {
   try {
@@ -21,6 +25,15 @@ export function load(storage = globalThis.localStorage) {
     // sin storage o JSON roto: arrancar de cero
   }
   return createInitialState();
+}
+
+// Si hay algo guardado (si no, es la primera vez que se abre la app).
+export function hasSaved(storage = globalThis.localStorage) {
+  try {
+    return storage.getItem(STORAGE_KEY) !== null;
+  } catch {
+    return false;
+  }
 }
 
 export function save(state, storage = globalThis.localStorage) {
@@ -34,55 +47,40 @@ export function save(state, storage = globalThis.localStorage) {
 // Convierte lo guardado en un estado válido, o en uno nuevo si no se puede usar.
 export function fromSaved(saved) {
   const initial = createInitialState();
-  if (saved?.version !== VERSION || !isValidGame(saved)) return initial;
+  if (saved?.version !== VERSION || !isValidGame(saved)) {
+    return { ...initial, options: knownOptions(initial.options, saved?.options) };
+  }
   return {
+    players: saved.players.map(({ name, wins }) => ({ name, wins })),
     target: saved.target,
-    playerCount: saved.playerCount,
-    teams: saved.teams.map(({ name, score, wins }) => ({ name, score, wins })),
-    history: saved.history.map(({ team, delta }) => ({ team, delta })),
-    mano: saved.mano,
-    hand: { ...saved.hand, startScores: [...saved.hand.startScores] },
+    targetAuto: saved.targetAuto,
+    rounds: saved.rounds.map(order => [...order]),
+    ranking: [...saved.ranking],
+    firstDealer: saved.firstDealer,
     options: knownOptions(initial.options, saved.options),
-    ...knownTable(initial, saved),
   };
 }
 
-// La mesa guardada: los nombres que sirvan (el resto, por defecto) y el lugar de la mano
-// si es de la mesa y del equipo que es mano; si no, el primer lugar de ese equipo.
-function knownTable(initial, saved) {
-  const source = Array.isArray(saved.players) ? saved.players : [];
-  const players = initial.players.map((name, seat) => (
-    typeof source[seat] === 'string' ? cleanPlayerName(source[seat], seat) : name
-  ));
-  const { manoSeat } = saved;
-  const valid = Number.isInteger(manoSeat) && manoSeat >= 0 && manoSeat < saved.playerCount
-    && teamOfSeat(manoSeat) === saved.mano;
-  return { players, manoSeat: valid ? manoSeat : saved.mano };
+// Un orden de jugadores sin repetidos, todos entre 0 y count - 1.
+export function isPermutationPart(order, count) {
+  return Array.isArray(order) && order.length <= count && new Set(order).size === order.length
+    && order.every(player => Number.isInteger(player) && player >= 0 && player < count);
 }
 
 // Todo lo que no son opciones tiene que tener la forma y los rangos esperados.
-function isValidGame(data) {
-  const { target, playerCount, teams, history, mano, hand } = data;
-  if (!TARGETS.includes(target) || !PLAYER_COUNTS.includes(playerCount)) return false;
-  if (mano !== 0 && mano !== 1) return false;
-
-  const points = value => Number.isInteger(value) && value >= 0 && value <= target;
-  const validTeam = team => typeof team?.name === 'string' && team.name.trim() !== ''
-    && points(team.score) && Number.isInteger(team.wins) && team.wins >= 0;
-  if (!Array.isArray(teams) || teams.length !== 2 || !teams.every(validTeam)) return false;
-
-  const validEntry = entry => (entry?.team === 0 || entry?.team === 1)
-    && Number.isInteger(entry.delta) && entry.delta !== 0;
-  if (!Array.isArray(history) || history.length > HISTORY_LIMIT || !history.every(validEntry)) {
-    return false;
-  }
-
-  return Boolean(hand)
-    && Number.isInteger(hand.number) && hand.number >= 1
-    && typeof hand.pica === 'boolean'
-    && Number.isInteger(hand.duels) && hand.duels >= 0 && hand.duels < duelsPerPicaPica(playerCount)
-    && Array.isArray(hand.startScores) && hand.startScores.length === 2
-    && hand.startScores.every(points);
+export function isValidGame(data) {
+  const { players, target, targetAuto, rounds, ranking, firstDealer } = data ?? {};
+  if (!Array.isArray(players) || players.length < MIN_PLAYERS || players.length > MAX_PLAYERS) return false;
+  const count = players.length;
+  const validPlayer = player => typeof player?.name === 'string' && player.name.trim() !== ''
+    && player.name.length <= MAX_NAME_LENGTH && Number.isInteger(player.wins) && player.wins >= 0;
+  if (!players.every(validPlayer)) return false;
+  if (!Number.isInteger(target) || target < MIN_TARGET || target > MAX_TARGET) return false;
+  if (typeof targetAuto !== 'boolean') return false;
+  if (!Array.isArray(rounds) || rounds.length > MAX_ROUNDS) return false;
+  if (!rounds.every(order => isPermutationPart(order, count) && order.length === count)) return false;
+  if (!isPermutationPart(ranking, count) || ranking.length >= count) return false;
+  return Number.isInteger(firstDealer) && firstDealer >= 0 && firstDealer < count;
 }
 
 // Las opciones guardadas, completando las que falten (con su valor por defecto) y
