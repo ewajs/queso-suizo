@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#DCE5EE">
-  <meta name="description" content="Anotador de truco con fósforos: tocá para sumar, mantené para borrar.">
-  <title>Anotador de truco</title>
+  <meta name="theme-color" content="#F4EAD0">
+  <meta name="description" content="Anotador de Queso Suizo: tocá cómo terminó la mano y se anota sola.">
+  <title>Queso Suizo</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <link rel="manifest" href="manifest.webmanifest">
@@ -19,7 +19,7 @@
   -->
   <script>
     try {
-      const { options } = JSON.parse(localStorage.getItem('truco-anotador-v1'));
+      const { options } = JSON.parse(localStorage.getItem('queso-suizo-v1'));
       const system = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
       document.documentElement.dataset.palette = options.palette;
       document.documentElement.dataset.mode = options.mode === 'auto' ? system : options.mode;
@@ -45,8 +45,8 @@
   <div class="app">
     <header class="bar">
       <div class="brand">
-        <svg viewBox="0 0 18 26" aria-hidden="true"><rect x="7" y="7" width="4" height="18" rx="1" fill="var(--stick)"/><ellipse cx="9" cy="6.5" rx="4.6" ry="5.5" fill="var(--head)"/></svg>
-        Truco
+        <svg viewBox="4 8 56 47" aria-hidden="true"><g stroke="var(--cheese-edge)" stroke-width="3" stroke-linejoin="round"><path d="M7 29 41 11Q52 14 57 22V49L7 52Z" fill="var(--cheese)"/><path d="M7 29 41 11Q52 14 57 22Z" fill="var(--cheese-top)"/></g><g fill="var(--cheese-hole)"><circle cx="18.5" cy="40.5" r="5"/><circle cx="34" cy="35" r="3.3"/><circle cx="46" cy="41.5" r="5.4"/><ellipse cx="40" cy="19" rx="4.6" ry="2.3"/></g></svg>
+        <span class="brand-name">Queso Suizo</span>
       </div>
       <div class="bar-actions">
         <button class="icon-btn" id="undo-button" data-action="undo" aria-label="Deshacer último cambio">
@@ -64,54 +64,64 @@
       </div>
     </header>
 
-    <div class="table">
-      <main class="teams" id="teams"></main>
-      <!-- Número de mano y Pica Pica (js/view/hand.js). Tocarlo abre la edición. -->
-      <button class="hand-chip" id="hand-chip" aria-live="polite" hidden>
-        <!-- Lo de todos, centrado sobre la línea que divide los equipos: la mano y el duelo -->
-        <span class="hand-number" id="hand-number"></span>
-        <span class="hand-kind"><svg class="hand-icon"><use href="#icon-pica"/></svg>Pica Pica <span id="hand-duel"></span></span>
-        <!-- Quién es mano y quién da, cada uno del lado de su equipo. Lo arma view/hand.js. -->
-        <span class="hand-players" id="hand-players"></span>
-      </button>
-    </div>
+    <!--
+      Chip de la mano que se juega (js/view/hand.js): número, quién mezcla y quién le da
+      cartas a quién. En la primera mano, tocarlo elige quién mezcla.
+    -->
+    <button class="hand-chip" id="hand-chip">
+      <span class="hand-badge" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="8" y="3" width="12" height="16" rx="2"/><path d="M5 7v12a2 2 0 0 0 2 2h9"/></svg></span>
+      <span class="hand-text">
+        <strong class="hand-title" id="hand-title"></strong>
+        <span class="hand-detail" id="hand-detail"></span>
+      </span>
+      <svg class="hand-more" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+    </button>
+
+    <!-- Tablero (js/view/scoreboard.js): una columna por jugador, una fila por mano -->
+    <main class="board" id="board">
+      <div class="board-head" id="board-head">
+        <span class="board-target" id="board-target"></span>
+      </div>
+      <div class="board-body" id="board-body">
+        <div class="rounds" id="rounds"></div>
+        <div class="board-empty" id="board-empty">
+          <div class="empty-art" aria-hidden="true">
+            <span class="empty-pill first">1º <b>+4</b></span>
+            <span class="empty-pill">2º <b>+3</b></span>
+            <span class="empty-pill">3º <b>+2</b></span>
+            <span class="empty-pill last">4º <b>+1</b></span>
+          </div>
+          <strong>Todavía no hay manos</strong>
+          <p id="board-empty-text"></p>
+        </div>
+      </div>
+    </main>
+
+    <!-- Carga de la mano (js/view/ranking.js): abajo, a mano del pulgar -->
+    <section class="loader" id="loader" aria-labelledby="loader-title">
+      <div class="loader-head">
+        <span class="loader-text">
+          <strong id="loader-title"></strong>
+          <small id="loader-hint" aria-live="polite"></small>
+        </span>
+        <button class="loader-clear" id="loader-clear" data-action="clearRanking">Borrar</button>
+        <button class="loader-close" id="loader-close" data-action="closeRound">Anotar</button>
+      </div>
+      <div class="rank-buttons" id="rank-buttons"></div>
+    </section>
   </div>
 
-  <!-- Columna de un equipo. js/view/scoreboard.js la clona una vez por equipo. -->
-  <template id="team-template">
-    <section class="team">
-      <div class="team-head">
-        <!-- Siempre está: muestra la mano o el mazo (el que reparte). Tocarlo pasa la mano. -->
-        <button class="mano" data-ref="mano" data-action="passMano">
-          <svg class="icon-mano"><use href="#icon-mano"/></svg>
-          <svg class="icon-mazo"><use href="#icon-mazo"/></svg>
-        </button>
-        <button class="name" data-ref="nameButton">
-          <span class="name-text" data-ref="name"></span>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4Z"/></svg>
-        </button>
-        <!-- Cuánto falta y las ganadas, arriba del puntaje: abajo queda lugar para el chip -->
-        <div class="meta">
-          <span class="left" data-ref="standing"></span>
-          <span class="wins" data-ref="wins"></span>
-        </div>
-        <div class="score" data-ref="score" aria-hidden="true"></div>
-      </div>
-      <div class="board" data-ref="board" role="button" tabindex="0">
-        <div class="groups" data-ref="groups"></div>
-        <div class="hint" data-ref="hint">Tocá para sumar<br>Mantené para borrar</div>
-        <div class="erase-tag">Borrando</div>
-      </div>
-      <div class="controls">
-        <button class="minus" data-ref="minus" data-action="subtract">−</button>
-        <button class="plus" data-ref="plus" data-action="add" data-points="1">+1</button>
-      </div>
-      <div class="quick">
-        <button data-action="add" data-points="2">+2</button>
-        <button data-action="add" data-points="3">+3</button>
-        <button data-action="add" data-points="4">+4</button>
-      </div>
-    </section>
+  <!-- Cabecera de la columna de un jugador. js/view/scoreboard.js la clona una vez por jugador. -->
+  <template id="player-template">
+    <div class="player">
+      <button class="player-name" data-ref="nameButton">
+        <span class="dealer-badge" data-ref="dealer" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="8" y="3" width="12" height="16" rx="2"/><path d="M5 7v12a2 2 0 0 0 2 2h9"/></svg></span>
+        <span class="player-name-text" data-ref="name"></span>
+      </button>
+      <div class="player-total" data-ref="total"></div>
+      <div class="player-meta"><span class="player-place" data-ref="place"></span><span class="player-wins" data-ref="wins"></span></div>
+      <div class="player-progress" aria-hidden="true"><i data-ref="progress"></i></div>
+    </div>
   </template>
 
   <div class="sr" aria-live="polite" id="announcer"></div>
@@ -163,23 +173,23 @@
     </div>
   </div>
 
-  <!-- Aviso del pase automático de la mano (js/view/mano-toast.js) -->
-  <div class="toast" id="mano-toast" role="status" hidden>
+  <!-- Aviso de anotar la mano sola (js/view/toast.js): antes, con cancelar y "ya"; después, con deshacer -->
+  <div class="toast" id="toast" role="status" hidden>
     <span class="toast-text">
-      <strong id="mano-toast-title"></strong>
-      <small id="mano-toast-detail"></small>
+      <strong id="toast-title"></strong>
+      <small id="toast-detail"></small>
     </span>
-    <button class="icon-btn toast-button" id="mano-toast-cancel" aria-label="Cancelar el pase">
+    <button class="icon-btn toast-button" id="toast-cancel" aria-label="No anotarla todavía">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
     </button>
-    <button class="icon-btn toast-button primary" id="mano-toast-now" aria-label="Pasar la mano ya">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 6 6 6-6 6"/><path d="m13 6 6 6-6 6"/></svg>
+    <button class="icon-btn toast-button primary" id="toast-now" aria-label="Anotar la mano ya">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5 10 17.5 19.5 7"/></svg>
     </button>
-    <button class="icon-btn toast-button" id="mano-toast-undo" aria-label="Deshacer el pase">
+    <button class="icon-btn toast-button" id="toast-undo" aria-label="Deshacer: volver a abrir la mano anotada">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>
     </button>
-    <!-- se vacía hasta que pasa la mano -->
-    <i class="toast-bar" id="mano-toast-bar"></i>
+    <!-- se vacía hasta que se anota la mano -->
+    <i class="toast-bar" id="toast-bar"></i>
   </div>
 
   <!-- Invitación a instalar la app (js/view/install.js) -->
@@ -195,36 +205,25 @@
     </button>
   </div>
 
-  <!-- Editar la mano actual (js/view/hand.js) -->
-  <div class="modal" id="hand-editor">
-    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="hand-editor-title">
-      <h2 id="hand-editor-title">Editar mano</h2>
-      <p>Para editar nombres, equipos y lugares andá a <strong class="nav-path"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-label="Ajustes"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></svg> › Partida › La mesa</strong>.</p>
-      <div class="stepper">
-        <button class="step" id="hand-editor-minus" aria-label="Una mano menos">−</button>
-        <output class="step-value" id="hand-editor-number" aria-live="polite"></output>
-        <button class="step" id="hand-editor-plus" aria-label="Una mano más">+</button>
-      </div>
-      <div class="hand-editor-mano">
-        <span class="field-label">Es mano</span>
-        <div class="stepper">
-          <button class="step" id="hand-editor-prev" aria-label="La mano al anterior">‹</button>
-          <output class="step-value step-name" id="hand-editor-mano" aria-live="polite"></output>
-          <button class="step" id="hand-editor-next" aria-label="La mano al siguiente">›</button>
-        </div>
-      </div>
-      <div class="hand-editor-pica" id="hand-editor-pica">
-        <div class="seg" role="radiogroup" aria-label="Tipo de mano">
-          <button role="radio" data-pica="false">Redonda</button>
-          <button role="radio" data-pica="true">Pica Pica</button>
-        </div>
-        <div class="hand-editor-duels" id="hand-editor-duels">
-          <span class="field-label">Duelo</span>
-          <div class="seg" role="radiogroup" aria-label="Duelo" id="hand-editor-duel"></div>
-        </div>
-      </div>
-      <button class="btn-accent" id="hand-editor-save">Listo</button>
-      <button class="btn-text" id="hand-editor-cancel">Cancelar</button>
+  <!-- Corregir una mano ya anotada (js/view/ranking.js): se vuelve a tocar en orden -->
+  <div class="modal" id="round-editor">
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="round-editor-title">
+      <h2 id="round-editor-title"></h2>
+      <p id="round-editor-hint"></p>
+      <div class="rank-list" id="round-editor-list"></div>
+      <button class="btn-accent" id="round-editor-save">Guardar</button>
+      <button class="btn-text" id="round-editor-cancel">Cancelar</button>
+    </div>
+  </div>
+
+  <!-- Quién mezcla la primera mano (js/view/hand.js): elegirlo o sortearlo -->
+  <div class="modal" id="dealer-picker">
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="dealer-picker-title">
+      <h2 id="dealer-picker-title">¿Quién mezcla?</h2>
+      <p>Después, mezcla el que sale último en cada mano.</p>
+      <div class="rank-list" id="dealer-picker-list" role="radiogroup" aria-labelledby="dealer-picker-title"></div>
+      <button class="btn-accent" id="dealer-picker-draw">Sortear</button>
+      <button class="btn-text" id="dealer-picker-close">Listo</button>
     </div>
   </div>
 

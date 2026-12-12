@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import {
   createInitialState, reduce, totals, runningTotals, places, winners, isOver, isTiebreak, dealer,
   exchanges, fullRanking, rankingComplete, handNumber, pointsFor, roundPoints, autoCloseAfter,
-  closeNotice, startingNotice, defaultTarget,
+  closeNotice, startingNotice, defaultTarget, completeOrder, toggleRank,
 } from '../site/js/game.js';
+import { swapsToArrange } from '../site/js/game.js';
 
 const run = (state, actions) => actions.reduce(reduce, state);
 // Anota una mano con el orden dado (del primero al último).
@@ -211,4 +212,33 @@ test('avisos de la mano', () => {
   assert.equal(done.title, 'Mano 2 · Mezcla Beto');
   assert.equal(done.detail, 'Beto → Caro: su mejor carta · Dani → Ana: su segunda mejor');
   assert.equal(startingNotice(fresh(4)).detail, '8 cartas a cada uno');
+});
+
+test('carga sobre un borrador: toggleRank y completeOrder (editor de manos)', () => {
+  assert.deepEqual(toggleRank([], 2, 4), [2]);
+  assert.deepEqual(toggleRank([2, 0, 1], 0, 4), [2]);
+  const full = [2, 0, 1];
+  assert.equal(toggleRank(full, 3, 4), full); // el que falta ya es el último
+  assert.equal(completeOrder([2, 0], 4), null);
+  assert.deepEqual(completeOrder([2, 0, 1], 4), [2, 0, 1, 3]);
+  assert.deepEqual(completeOrder([1], 2), [1, 0]);
+});
+
+test('swapsToArrange: quitar y agregar jugadores sin que se muevan las ganadas', () => {
+  // ganadas: Ana 1, Beto 2, Caro 3, Dani 4
+  const withWins = () => ({ ...fresh(4), players: fresh(4).players.map((p, i) => ({ ...p, wins: i + 1 })) });
+  const arrange = (state, from, names) => {
+    const swapped = swapsToArrange(from, state.players.length)
+      .reduce((s, [a, b]) => reduce(s, { type: 'swapPlayers', a, b }), state);
+    return reduce(swapped, { type: 'setPlayers', names });
+  };
+  // se va Beto
+  let state = arrange(withWins(), [0, 2, 3], ['Ana', 'Caro', 'Dani']);
+  assert.deepEqual(state.players.map(p => [p.name, p.wins]), [['Ana', 1], ['Caro', 3], ['Dani', 4]]);
+  // se van Ana y Caro, llega Eli
+  state = arrange(withWins(), [1, 3, null], ['Beto', 'Dani', 'Eli']);
+  assert.deepEqual(state.players.map(p => p.name), ['Beto', 'Dani', 'Eli']);
+  assert.deepEqual(state.players.slice(0, 2).map(p => p.wins), [2, 4]);
+  // nadie se mueve
+  assert.deepEqual(swapsToArrange([0, 1, 2, 3, null], 4), []);
 });

@@ -1,18 +1,19 @@
 /*
-  Anotador de truco. Colores y fuentes en variables.
+  Anotador de Queso Suizo. Colores y fuentes en variables.
 
   Temas: cada uno define sus colores en claro y en oscuro. El tema va en
-  data-palette="argento|pano|madera|noche" y el modo en data-mode="light|dark", los dos
-  sobre <html> (los pone js/view/appearance.js; antes de que cargue, un script chico en
-  index.html). Los selectores sirven también para cualquier elemento con data-palette:
-  así las muestras del selector de temas se pintan con los colores de su tema.
+  data-palette="queso|argento|pano|madera|noche" y el modo en data-mode="light|dark",
+  los dos sobre <html> (los pone js/view/appearance.js; antes de que cargue, un script
+  chico en index.html). Los selectores sirven también para cualquier elemento con
+  data-palette: así las muestras del selector de temas se pintan con los colores de su
+  tema. Queso es el de por defecto: es el que vale en :root y en [data-mode="dark"] solo.
 
   Cada tema define solo estos colores: felt (fondo), panel (tarjetas), ink (texto),
   muted (texto secundario), accent (botones), accent-ink (texto sobre accent),
-  accent-shadow (borde inferior de los botones), sun (quién es mano y el chip de la
-  mano) y pica (el chip en una mano de Pica Pica), los dos con su -ink. En oscuro
-  cambian felt, panel, ink, muted y pica. El resto sale de ahí o es común: los fósforos
-  y danger (borrar y lo que hace perder la partida), rojo en todos los temas.
+  accent-shadow (borde inferior de los botones), sun (quién mezcla y el chip de la
+  mano) y pica (un segundo color de realce), los dos con su -ink. En oscuro cambian
+  felt, panel, ink, muted y pica. El resto sale de ahí o es común, como danger (borrar
+  y reiniciar), rojo en todos los temas.
 */
 
 :root {
@@ -37,12 +38,63 @@
   --flare-hot: #FFE59A;
   --glint: #fff;                  /* brillo de la cabeza del fósforo */
   --torch-head: #3B1E15;          /* fósforo quemado del cartel de ganador */
+  --cheese: #F4B526;              /* el queso de la marca, igual en todos los temas */
+  --cheese-top: #FFDC6A;
+  --cheese-hole: #C9850E;
+  --cheese-edge: #4A2E05;
   --display: "Alfa Slab One", "Rockwell", "Roboto Slab", Georgia, serif;
   --ui: "Figtree", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 
-/* ---- Argento: celeste de la bandera sobre un blanco apagado; mano sol de mayo, Pica Pica violeta (el de por defecto) ---- */
+/* ---- Queso: gruyère y emmental sobre crema; botones amarillo queso, chip naranja de
+   cáscara y realce vino tinto (el de por defecto) ---- */
 :root,
+[data-palette="queso"] {
+  --felt: #F4EAD0;
+  --panel: #FFF9E8;
+  --ink: #3A2A0E;
+  --muted: #76602F;
+  --accent: #F2B51C;
+  --accent-ink: #352200;
+  --accent-shadow: #C98F0A;
+  --sun: #E46F33;
+  --sun-ink: #2A0E00;
+  --pica: #8E2F3C;
+  --pica-ink: #FFFFFF;
+}
+
+[data-mode="dark"],
+[data-mode="dark"][data-palette="queso"],
+[data-mode="dark"] [data-palette="queso"] {
+  --felt: #211A0E;
+  --panel: #2E2515;
+  --ink: #FBF0D2;
+  --muted: #CDB88A;
+  --pica: #F0A3AE;
+  --pica-ink: #3E0D16;
+}
+
+/* Rojo más claro en oscuro, para que se lea también como texto sobre el panel */
+[data-mode="dark"] {
+  --danger: #F2958B;
+  --danger-ink: #3D0A06;
+}
+
+/* Antes de que corra el JS: seguir al celular */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-mode]) {
+    --danger: #F2958B;
+    --danger-ink: #3D0A06;
+    --felt: #211A0E;
+    --panel: #2E2515;
+    --ink: #FBF0D2;
+    --muted: #CDB88A;
+    --pica: #F0A3AE;
+    --pica-ink: #3E0D16;
+  }
+}
+
+/* ---- Argento: celeste de la bandera sobre un blanco apagado; chip sol de mayo, realce violeta ---- */
 [data-palette="argento"] {
   --felt: #DCE5EE;
   --panel: #EBF1F6;
@@ -57,7 +109,6 @@
   --pica-ink: #FFFFFF;
 }
 
-[data-mode="dark"],
 [data-mode="dark"][data-palette="argento"],
 [data-mode="dark"] [data-palette="argento"] {
   --felt: #0F2236;
@@ -68,27 +119,7 @@
   --pica-ink: #1E1242;
 }
 
-/* Rojo más claro en oscuro, para que se lea también como texto sobre el panel */
-[data-mode="dark"] {
-  --danger: #F2958B;
-  --danger-ink: #3D0A06;
-}
-
-/* Antes de que corra el JS: seguir al celular */
-@media (prefers-color-scheme: dark) {
-  :root:not([data-mode]) {
-    --danger: #F2958B;
-    --danger-ink: #3D0A06;
-    --felt: #0F2236;
-    --panel: #17314B;
-    --ink: #EAF2F9;
-    --muted: #9DB8CF;
-    --pica: #B9ABF2;
-    --pica-ink: #1E1242;
-  }
-}
-
-/* ---- Paño: verde de mesa de juego; mano celeste, Pica Pica violeta ---- */
+/* ---- Paño: verde de mesa de juego; chip celeste, realce violeta ---- */
 [data-palette="pano"] {
   --felt: #E3EBE0;
   --panel: #F4F7F1;
@@ -113,7 +144,7 @@
   --pica-ink: #2A1238;
 }
 
-/* ---- Madera: mesa de bodegón, cálida; mano mostaza, Pica Pica petróleo ---- */
+/* ---- Madera: mesa de bodegón, cálida; chip mostaza, realce petróleo ---- */
 [data-palette="madera"] {
   --felt: #EDE3D6;
   --panel: #FAF5EE;
@@ -138,7 +169,7 @@
   --pica-ink: #0B2A30;
 }
 
-/* ---- Noche: azul índigo con verde agua; mano luna dorada, Pica Pica magenta ---- */
+/* ---- Noche: azul índigo con verde agua; chip luna dorada, realce magenta ---- */
 [data-palette="noche"] {
   --felt: #E4E6F1;
   --panel: #F6F7FC;
@@ -219,18 +250,26 @@ button:focus-visible, .board:focus-visible, input:focus-visible, .toggle input:f
   flex: none;
 }
 
+/* La marca: la cuña de queso y el nombre en dos renglones, como la etiqueta de un queso
+   (en uno no entra al lado de los cuatro botones en un celular angosto) */
 .brand {
   font-family: var(--display);
-  font-size: 24px;
-  letter-spacing: .01em;
+  font-size: 18px;
+  line-height: .95;
+  letter-spacing: .02em;
   display: flex;
   align-items: center;
   gap: 8px;
 }
 
+.brand-name {
+  width: min-content; /* una palabra por renglón */
+}
+
 .brand svg {
-  width: 18px;
-  height: 26px;
+  width: 40px;
+  height: 34px;
+  flex: none;
 }
 
 .bar-actions {

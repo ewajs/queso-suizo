@@ -165,11 +165,25 @@ export function exchanges(state) {
 // El orden completo de la mano que se está cargando: con todos menos uno tocados, el que
 // falta es el último. Si todavía faltan más, null.
 export function fullRanking(state) {
-  const { ranking } = state;
-  const count = playerCount(state);
+  return completeOrder(state.ranking, playerCount(state));
+}
+
+// Lo mismo, para cualquier carga (`ranking`) de `count` jugadores: también la usa el
+// editor de manos viejas, que trabaja sobre un borrador.
+export function completeOrder(ranking, count) {
   if (ranking.length < count - 1) return null;
-  const last = state.players.findIndex((_, player) => !ranking.includes(player));
-  return last === -1 ? [...ranking] : [...ranking, last];
+  const last = Array.from({ length: count }, (_, player) => player).find(player => !ranking.includes(player));
+  return last === undefined ? [...ranking] : [...ranking, last];
+}
+
+// Tocar a `player` en una carga: el próximo puesto; si ya tenía puesto, se lo saca (y a
+// los que vinieron después). Con todos menos uno tocados no cambia nada (el que falta ya
+// es el último). Devuelve la misma carga si no cambia.
+export function toggleRank(ranking, player, count) {
+  const place = ranking.indexOf(player);
+  if (place !== -1) return ranking.slice(0, place);
+  if (ranking.length >= count - 1) return ranking;
+  return [...ranking, player];
 }
 
 export function rankingComplete(state) {
@@ -184,6 +198,24 @@ export function defaultTarget(count) {
 // Nombre sin espacios de más; vacío vuelve al nombre por defecto de ese lugar.
 export function cleanName(name, player) {
   return String(name ?? '').trim().slice(0, MAX_NAME_LENGTH) || DEFAULT_NAMES[player];
+}
+
+// Los cambios de lugar (`swapPlayers`, como pares [a, b]) que, entre `count` jugadores,
+// dejan a cada uno donde dice `from`: en el lugar i, el que estaba en from[i] (null: un
+// lugar nuevo, va cualquiera). Así, al quitar o agregar jugadores, cada uno conserva sus
+// ganadas: después alcanza con `setPlayers` con los nombres en ese orden (los que se van
+// quedan en los lugares nuevos o al final).
+export function swapsToArrange(from, count) {
+  const seats = Array.from({ length: count }, (_, i) => i); // quién está en cada lugar
+  const swaps = [];
+  from.forEach((player, i) => {
+    if (player === null) return;
+    const j = seats.indexOf(player);
+    if (j === i) return;
+    swaps.push([i, j]);
+    [seats[i], seats[j]] = [seats[j], seats[i]];
+  });
+  return swaps;
 }
 
 // ---- Reducer ----
@@ -229,10 +261,8 @@ function withGame(state, changes) {
 
 function rank(state, player) {
   if (!isPlayer(state, player) || isOver(state)) return state;
-  const place = state.ranking.indexOf(player);
-  if (place !== -1) return { ...state, ranking: state.ranking.slice(0, place) };
-  if (rankingComplete(state)) return state; // el que falta ya es el último
-  return { ...state, ranking: [...state.ranking, player] };
+  const ranking = toggleRank(state.ranking, player, playerCount(state));
+  return ranking === state.ranking ? state : { ...state, ranking };
 }
 
 function closeRound(state) {
