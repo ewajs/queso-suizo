@@ -20,7 +20,8 @@ const REQUIREMENTS = {
 
 const PLAYERS_HELP = 'Las flechas los cambian de lugar en la mesa (los puntos van con ellos).';
 
-export function createSettings({ dispatch }) {
+// `onSetup`: abre el armado de la partida (jugadores, límite, quién mezcla).
+export function createSettings({ dispatch, onSetup = () => {} }) {
   const sheet = document.getElementById('settings');
   const playerList = document.getElementById('settings-players');
   const addPlayer = document.getElementById('settings-add-player');
@@ -235,9 +236,11 @@ export function createSettings({ dispatch }) {
 
   // ---- Acciones destructivas: hay que tocar dos veces ----
 
+  // Reiniciar deja la partida en cero y abre el armado, por si cambian los jugadores
   const confirmReset = confirmTwice(document.getElementById('reset-game'), () => {
     dispatch({ type: 'newGame' });
     close();
+    onSetup();
   });
   const confirmClearWins = confirmTwice(document.getElementById('clear-wins'), () => {
     dispatch({ type: 'clearWins' });

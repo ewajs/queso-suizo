@@ -87,8 +87,8 @@ const toast = createToast({
   onCancel: stopWaiting, // queda cargada: se anota con "Anotar" o tocando otro puesto
   onUndo: () => dispatch({ type: 'undo' }),
 });
-const settings = createSettings({ dispatch });
 const setup = createSetup({ dispatch });
+const settings = createSettings({ dispatch, onSetup: () => setup.open() });
 const winnerDialog = createWinnerDialog({ dispatch });
 const shareDialog = createShareDialog();
 const sharedGameOffer = createSharedGameOffer({
