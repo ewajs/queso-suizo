@@ -250,6 +250,14 @@ button:focus-visible, .board:focus-visible, input:focus-visible, .toggle input:f
   flex: none;
 }
 
+/* Instalada en iPhone, el sistema difumina una franja justo debajo de la barra de estado:
+   un poco más de aire arriba para que la marca quede fuera de esa franja */
+@media (display-mode: standalone) {
+  .bar {
+    padding-top: 16px;
+  }
+}
+
 /* La marca: la cuña de queso y el nombre en dos renglones, como la etiqueta de un queso
    (en uno no entra al lado de los cuatro botones en un celular angosto) */
 .brand {
