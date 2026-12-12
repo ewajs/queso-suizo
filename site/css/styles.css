@@ -2093,13 +2093,13 @@ button:focus-visible, .board:focus-visible, input:focus-visible, .toggle input:f
   gap: 6px;
 }
 
-.help-cards {
+.help-naipes {
   position: relative;
   width: 84px;
   height: 80px;
 }
 
-.help-card {
+.help-naipe {
   position: absolute;
   left: 50%;
   top: 50%;
@@ -2117,22 +2117,22 @@ button:focus-visible, .board:focus-visible, input:focus-visible, .toggle input:f
   font-size: 16px;
 }
 
-.help-card.best {
+.help-naipe.best {
   translate: 24px -10px;
   rotate: 8deg;
 }
 
-.help-card.back {
+.help-naipe.back {
   translate: -24px 12px;
   rotate: -8deg;
   background: repeating-linear-gradient(45deg, var(--accent) 0 4px, var(--accent-shadow) 4px 8px);
 }
 
-.play.help-slide .help-card.best {
+.play.help-slide .help-naipe.best {
   animation: help-card-go .8s .3s cubic-bezier(.4,0,.2,1) backwards;
 }
 
-.play.help-slide .help-card.back {
+.play.help-slide .help-naipe.back {
   animation: help-card-back .8s 1.2s cubic-bezier(.4,0,.2,1) backwards;
 }
 
@@ -2972,3 +2972,7 @@ button:focus-visible, .board:focus-visible, input:focus-visible, .toggle input:f
   }
 }
 
+/* un toggle que viene después de un texto de ayuda: que no quede pegado */
+.toggle.toggle-spaced {
+  margin-top: 14px;
+}
