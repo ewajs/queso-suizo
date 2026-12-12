@@ -4,7 +4,7 @@
 // guarda una copia); sin conexión se usa la última copia. No hay lista de archivos para
 // mantener: se guarda lo que la app va pidiendo.
 
-const CACHE = 'truco';
+const CACHE = 'queso-suizo'; // propio: el truco vive en el mismo dominio
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));

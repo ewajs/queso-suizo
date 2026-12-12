@@ -1,7 +1,7 @@
 {
-  "name": "truco",
+  "name": "queso-suizo",
   "private": true,
-  "description": "Anotador de truco con fósforos",
+  "description": "Anotador de Queso Suizo: tocá cómo terminó la mano y se anota sola",
   "type": "module",
   "scripts": {
     "start": "python3 -m http.server 8000 --directory site",
